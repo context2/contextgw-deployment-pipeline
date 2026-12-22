@@ -36,7 +36,7 @@ metadata:
     helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded
 spec:
   backoffLimit: 3
-  activeDeadlineSeconds: 600
+  activeDeadlineSeconds: 1800
   ttlSecondsAfterFinished: 300
   template:
     spec:
