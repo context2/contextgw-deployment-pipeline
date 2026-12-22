@@ -62,9 +62,6 @@ repository secret works too).
 | `SENDPULSE_SMTP_USER`, `SENDPULSE_SMTP_PASSWORD` | yes | Mail over SendPulse SMTP (SendPulse, Settings, SMTP) |
 | `SENDPULSE_API_ID`, `SENDPULSE_API_SECRET` | no | SendPulse's REST API, for delivery status |
 | `CP_SECRET_KEY` | yes | A Fernet key that encrypts the gateways' secrets at rest: `python3 -c "from cryptography.fernet import Fernet;print(Fernet.generate_key().decode())"` |
-| `CP_SESSION_SECRET` | yes | Any long random string: `openssl rand -base64 48` |
-| `CP_OIDC_CLIENT_SECRET` | after step 2 | The control plane's sign-in client in ThunderID |
-| `CP_IDP_CLIENT_SECRET` | after step 2 | The control plane's client for the Users page |
 | `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_ACCOUNT_ID` | no | Cloudflare R2 for the gateway volume |
 | `STRIPE_SECRET_KEY` | no | Invoices in Stripe |
 | `TYPESAFE_API_KEY` | no | The gateway's intelligence provider |
@@ -77,8 +74,6 @@ repository secret works too).
 |---|---|---|
 | `LETSENCRYPT_EMAIL` | yes | The account for certificates |
 | `MAIL_FROM` | yes | The sender, an address SendPulse has verified, for example `Context Gateway <no-reply@cxt2.xyz>` |
-| `CP_OIDC_CLIENT_ID` | after step 2 | The control plane's sign-in client in ThunderID |
-| `CP_IDP_CLIENT_ID` | after step 2 | The control plane's client for the Users page |
 | `R2_BUCKET` | no | The bucket (default `contextgw`) |
 | `DOMAIN_CONSOLE`, `DOMAIN_CONTROL`, `DOMAIN_THUNDERID`, `DOMAIN_OBS` | no | Only if the names differ from the ones above |
 
@@ -98,32 +93,23 @@ It does, in order:
 6. Checks every pod is ready, every service is a `ClusterIP`, and the three services answer.
 7. Sends the logins to the Google Chat space.
 
-On this first run the control plane is **not installed**: it has no sign-in yet, and it is never left open. That is expected. It takes
-about 5 to 10 minutes on a fresh server, mostly pulling images.
+It takes about 5 to 10 minutes on a fresh server, mostly pulling images.
 
-### 2. Make the control plane's sign-in
+### 2. Sign in
 
-The gateway console's sign-in client is **made by the chart**: it generates the secret, ThunderID creates the client the first time it is
-set up, and the gateway is given the issuer, client and redirect. You do nothing for it. A person who signs in for the first time waits
-for an admin's approval.
+There is nothing to make by hand. On the first install the chart:
 
-The control plane's clients are made by hand. The chat message has ThunderID's admin login. Open `https://thunderid.cxt2.xyz/console`,
-sign in, then:
+- generates the secrets for three ThunderID clients (the gateway console's sign-in, the control plane's sign-in, and the control plane's
+  client for the Users page) and keeps them on upgrade;
+- gives ThunderID a bootstrap file for each, so ThunderID creates them when it is first set up;
+- starts the control plane with sign-in on.
 
-1. Make an **application** for sign-in: type web, grant `authorization_code`, redirect URI `https://control.cxt2.xyz/auth/callback`,
-   scopes `openid profile email groups`. Copy its client id and secret.
-2. Make a group `cp-admin` (full access) and, if you want, `cp-viewer` (read only). Put your user in `cp-admin`.
-3. Make an **m2m** application for the Users page: grant `client_credentials`, scope `system`. Copy its client id and secret.
+The chat message has ThunderID's admin login. Open `https://control.cxt2.xyz` and sign in with it: **the first person to sign in becomes
+the control plane's admin**, and is kept as one. To add others, make the groups `cp-admin` (full access) and `cp-viewer` (read only) in
+ThunderID's console and put people in them. A person who signs in to the gateway console for the first time waits for an admin's
+approval. The first gateway registers itself.
 
-Put the four values into GitHub: `CP_OIDC_CLIENT_ID` and `CP_IDP_CLIENT_ID` (variables), `CP_OIDC_CLIENT_SECRET` and
-`CP_IDP_CLIENT_SECRET` (secrets).
-
-### 3. Run deploy again
-
-The same inputs. Now the control plane is installed, and the chat gets the logins again. Sign in at `https://control.cxt2.xyz` with
-your ThunderID user. The first gateway registers itself.
-
-### 4. Check
+### 3. Check
 
 ```bash
 kubectl -n saas get pods
@@ -139,7 +125,7 @@ All pods `Running`, four certificates `READY True`, both answers `200`.
 | Where | Login |
 |---|---|
 | ThunderID `/console` | `admin` and the password in the message |
-| Control plane | A ThunderID user in the group `cp-admin` or `cp-viewer`. There is no separate password |
+| Control plane | The ThunderID admin login. The first person to sign in becomes the admin; others need the group `cp-admin` or `cp-viewer`. There is no separate password |
 | OpenObserve | The email and password in the message |
 | Gateway console | Sign in with ThunderID (the client is made by the chart); the first admin is approved with `cx link`. The message has the control secret, which the control plane signs its calls with |
 | PostgreSQL | The in-cluster password, for the cluster's own use |
@@ -175,7 +161,7 @@ Each repository releases on its own tag; the chart's defaults name the image ver
 | `deploy` stops at "The database DSN is needed" | Set the secret `DB_DSN` |
 | `ImagePullBackOff` | The packages are private: make them public, or set `GHCR_PULL_TOKEN` |
 | A certificate stays `False` | `kubectl -n saas describe certificate`; the DNS name must resolve to the server and port 80 must be open |
-| The control plane pod is missing | Sign-in is not set (step 2): `CP_OIDC_CLIENT_ID`, `CP_OIDC_CLIENT_SECRET` and `CP_SESSION_SECRET` |
+| Sign-in to the control plane is refused | ThunderID makes the clients only when it is first set up; check `kubectl -n saas logs job/thunderid-setup` |
 | A PVC stays `Pending` on `r2` | The R2 token or `R2_ACCOUNT_ID` is wrong: `kubectl -n kube-system logs sts/csi-s3-provisioner` |
 | No mail | `kubectl -n saas logs deploy/contextgw-cp`, and the Mail page of the control plane; the sender must be verified in SendPulse |
 | Everything is down after a restart | `kubectl -n saas get pods`; the database must be reachable at `DB_DSN` |
@@ -183,6 +169,6 @@ Each repository releases on its own tag; the chart's defaults name the image ver
 ## Not covered yet
 
 - R2 has only been checked by rendering the chart. Run one deploy with R2 and watch the first volume bind before trusting it.
-- The gateway console's client is made from a bootstrap file whose field names I took from ThunderID's schema and one doc example; the end-to-end test checks the client exists and its secret works, but a full browser sign-in has not been run.
+- The three ThunderID clients are made from bootstrap files whose field names I took from ThunderID's schema and one doc example; the end-to-end test checks each client exists and its secret works, but a full browser sign-in has not been run. The bootstrap runs on the first install only: changing a client later means editing it in ThunderID.
 - Sending the logins to a chat space puts them where the space's members can read them. Rotate them if the space grows.
 - One node means one point of failure. Use a managed PostgreSQL, and keep backups of the bucket and the database.
