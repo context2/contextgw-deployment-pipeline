@@ -14,7 +14,7 @@ How to put the SaaS on a K3s cluster, from nothing to signed in. The `deploy` wo
 | `postgres`, `valkey` | none | Database and cache, cluster only |
 
 Every service is a `ClusterIP`. Traefik routes the four public names and cert-manager issues their certificates. The gateway and
-the control plane share one database (`DB_DSN`); ThunderID keeps its own four databases on the same server.
+the control plane share one database (`contextgw`, or `DB_DSN` when set); ThunderID keeps its own four databases on the same server.
 
 ## What you need
 
@@ -33,7 +33,7 @@ local-path provisioner, metrics-server, cert-manager and the issuer `letsencrypt
 **DNS:** four `A` records to the server's public address: `console`, `control`, `thunderid` and `obs` under `cxt2.xyz`. Make them
 before the first deploy; certificates are not issued until they resolve.
 
-**A PostgreSQL** with the `vector` extension, for `DB_DSN`. A managed one keeps the data if the cluster is lost.
+**A PostgreSQL (optional)** for `DB_DSN`: leave empty to use the PostgreSQL in the cluster (postgres-0, database contextgw, kept on its volume); or a DSN such as `postgresql://user:pass@host:5432/contextgw` (needs pgvector). A managed one keeps the data if the cluster is lost.
 
 **A Google Chat space** with an incoming webhook, for the logins.
 
@@ -52,10 +52,10 @@ In Settings, Environments, make an environment named `production` and add these.
 | Secret | Needed | What |
 |---|---|---|
 | `KUBE_CONFIG` | yes | Kubeconfig in base64 (see below) |
-| `DB_DSN` | yes | `postgresql://user:password@host:5432/contextgw` |
 | `GOOGLE_WEBHOOK` | yes | Chat space webhook URL |
 | `RESEND_API_KEY` | yes | Resend API key (Resend, API Keys) |
 | `CP_SECRET_KEY` | yes | Fernet key (see below) |
+| `DB_DSN` | no | Leave empty to use the PostgreSQL in the cluster (postgres-0, database contextgw, kept on its volume); or a DSN such as `postgresql://user:pass@host:5432/contextgw` (needs pgvector) |
 | `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_ACCOUNT_ID` | no | R2 gateway volume |
 | `STRIPE_SECRET_KEY` | no | Stripe invoices |
 | `TYPESAFE_API_KEY` | no | The gateway's AI provider key |
@@ -88,11 +88,10 @@ It does, in order:
 
 1. Reads the kubeconfig and checks it reaches the cluster.
 2. Makes the cluster ready: Traefik, local-path (and the R2 CSI driver when R2 is set), metrics-server, cert-manager, the issuer.
-3. Stops if `DB_DSN` is missing.
-4. Makes the Secrets and a values file that names them.
-5. Runs `helm upgrade --install --atomic`: a release that does not come up is rolled back.
-6. Checks every pod is ready, every service is a `ClusterIP`, and the services answer.
-7. Sends the logins to the chat space.
+3. Makes the Secrets and a values file that names them.
+4. Runs `helm upgrade --install --atomic`: a release that does not come up is rolled back.
+5. Checks every pod is ready, every service is a `ClusterIP`, and the services answer.
+6. Sends the logins to the chat space.
 
 It takes about 5 to 10 minutes on a fresh server.
 
@@ -151,13 +150,12 @@ kubectl -n saas get secret contextgw-openobserve -o jsonpath='{.data.ZO_ROOT_USE
 
 | What you see | Look at |
 |---|---|
-| `deploy` stops at "The database DSN is needed" | Set `DB_DSN` |
 | `ImagePullBackOff` | Make the packages public, or set `GHCR_PULL_TOKEN` |
 | A certificate stays `False` | `kubectl -n saas describe certificate`; DNS and port 80 |
 | Control plane sign-in refused | `kubectl -n saas logs job/thunderid-setup` |
 | A PVC stays `Pending` on `r2` | R2 token or `R2_ACCOUNT_ID`: `kubectl -n kube-system logs sts/csi-s3-provisioner` |
 | No mail | `kubectl -n saas logs deploy/contextgw-cp`; the sender's domain must be verified in Resend |
-| Down after a restart | `kubectl -n saas get pods`; `DB_DSN` must be reachable |
+| Down after a restart | `kubectl -n saas get pods`; `postgres-0`, or `DB_DSN` when set, must be reachable |
 
 ## Not covered yet
 
