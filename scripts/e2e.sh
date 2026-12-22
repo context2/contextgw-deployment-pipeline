@@ -113,8 +113,13 @@ k patch hpa/contextgw --type merge -p '{"spec":{"minReplicas":1}}' >/dev/null 2>
 
 section "An upgrade rolls out without losing anything"
 if helm status "$RELEASE" -n "$NS" >/dev/null 2>&1; then
-  helm upgrade "$RELEASE" "${CHART:-charts/contextgw}" -n "$NS" --reuse-values --set gateway.podAnnotations.e2e-upgrade="$(date +%s)" --wait --timeout 10m >/dev/null 2>&1
-  check "helm upgrade finished" "[ $? -eq 0 ]"
+  if upgrade=$(helm upgrade "$RELEASE" "${CHART:-charts/contextgw}" -n "$NS" --reuse-values \
+    --set gateway.podAnnotations.e2e-upgrade="$(date +%s)" --wait --timeout 10m 2>&1); then
+    ok "helm upgrade finished"
+  else
+    bad "helm upgrade finished"
+    printf '%s\n' "$upgrade" | tail -20
+  fi
   check "the gateway is ready after the upgrade" "wait_for up 120 \"kubectl -n $NS rollout status deploy/contextgw --timeout=5s\""
   pids+=("")
   check "the tenant's token still works after the upgrade" "wait_for tok 90 \"[ \\\"\\\$(curl -s -o /dev/null -w '%{http_code}' -H 'Authorization: Bearer $TOKEN' http://127.0.0.1:$GW/cx/v1/capabilities)\\\" = 200 ]\""
