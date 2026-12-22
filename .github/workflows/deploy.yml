@@ -39,10 +39,10 @@ jobs:
       GHCR_TOKEN: ${{ secrets.GHCR_PULL_TOKEN }}
       NAMESPACE: ${{ inputs.namespace }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: azure/setup-helm@v4
+      - uses: actions/checkout@v7
+      - uses: azure/setup-helm@v5
         with: {version: v3.17.1}
-      - uses: azure/setup-kubectl@v4
+      - uses: azure/setup-kubectl@v5
       - name: The cluster
         env: {KUBE_CONFIG: "${{ secrets.KUBE_CONFIG }}"}
         run: |

@@ -19,7 +19,7 @@
 **1. Requirements**
 
 - A K3s server: 2 vCPU and 4 GB minimum, 4 vCPU and 8 GB recommended.
-- Four DNS `A` records to the server: `console`, `control`, `thunderid`, `obs` under `cxt2.xyz`.
+- Four DNS `A` records to the server: `console`, `control`, `thunder`, `obs` under `cxt2.xyz`.
 - Ports 80 and 443 open.
 - `DB_DSN` (optional): leave empty to use the PostgreSQL in the cluster (postgres-0, database contextgw, kept on its volume, on R2 when R2 is set); or a DSN such as `postgresql://user:pass@host:5432/contextgw` (needs pgvector).
 - R2 (optional): with the R2 secrets set, all data lives in the bucket under `postgres/`, `gateway/`, `openobserve/`, `thunder/certs/` and `thunder/secrets/`, none on the node's disk. The R2 token needs Object Read & Write on the bucket.
@@ -74,4 +74,4 @@ The full walkthrough is in [GUIDE.md](GUIDE.md).
 
 Proprietary: all rights reserved by CXT2.
 
-The ThunderID schema scripts in `charts/saas/files/thunderid` are from [thunder-id/thunderid](https://github.com/thunder-id/thunderid) (Apache 2.0).
+The ThunderID schema scripts in `charts/saas/files/thunder` are from [thunder-id/thunderid](https://github.com/thunder-id/thunderid) (Apache 2.0).

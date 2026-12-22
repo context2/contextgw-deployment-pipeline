@@ -30,7 +30,7 @@ The recommended size leaves room for the gateway to scale to 4 replicas.
 **On the server:** Linux with K3s (`curl -sfL https://get.k3s.io | sh -`). The workflow adds what is missing: Traefik, the
 local-path provisioner, metrics-server, cert-manager and the issuer `letsencrypt`. Ports 80 and 443 must be open (Let's Encrypt needs 80).
 
-**DNS:** four `A` records to the server's public address: `console`, `control`, `thunderid` and `obs` under `cxt2.xyz`. Make them
+**DNS:** four `A` records to the server's public address: `console`, `control`, `thunder` and `obs` under `cxt2.xyz`. Make them
 before the first deploy; certificates are not issued until they resolve.
 
 **A PostgreSQL (optional)** for `DB_DSN`: leave empty to use the PostgreSQL in the cluster (postgres-0, database contextgw, kept on its volume, on R2 when R2 is set); or a DSN such as `postgresql://user:pass@host:5432/contextgw` (needs pgvector). A managed one keeps the data if the cluster is lost.
