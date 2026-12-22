@@ -21,7 +21,7 @@
 - A K3s server: 2 vCPU and 4 GB minimum, 4 vCPU and 8 GB recommended.
 - Four DNS `A` records to the server: `console`, `control`, `thunderid`, `obs` under `cxt2.xyz`.
 - Ports 80 and 443 open.
-- A PostgreSQL with pgvector, for `DB_DSN`: `postgresql://user:pass@host:5432/contextgw`.
+- `DB_DSN` (optional): leave empty to use the PostgreSQL in the cluster (postgres-0, database contextgw, kept on its volume); or a DSN such as `postgresql://user:pass@host:5432/contextgw` (needs pgvector).
 
 **2. Secrets and variables**
 
@@ -30,10 +30,10 @@ In Settings, Environments, make an environment named `production` and add these.
 | Secret | What |
 |---|---|
 | `KUBE_CONFIG` | Required. Kubeconfig, base64 |
-| `DB_DSN` | Required. PostgreSQL DSN |
 | `GOOGLE_WEBHOOK` | Required. Chat space for the logins |
 | `RESEND_API_KEY` | Required. Resend API key |
 | `CP_SECRET_KEY` | Required. Fernet key |
+| `DB_DSN` | PostgreSQL DSN, see above |
 | `R2_ACCESS_KEY_ID` | R2 access key |
 | `R2_SECRET_ACCESS_KEY` | R2 secret key |
 | `R2_ACCOUNT_ID` | R2 account |

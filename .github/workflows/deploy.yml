@@ -52,9 +52,6 @@ jobs:
           kubectl get nodes
       - name: Make the cluster ready
         run: scripts/bootstrap-cluster.sh
-      - name: The database DSN is needed, and both services use it
-        run: |
-          test -n "$DB_DSN" || { echo "set the secret DB_DSN, the one database the gateway and the control plane share" >&2; exit 1; }
       - name: Make the secrets
         run: scripts/deploy-secrets.sh "$NAMESPACE" "$RUNNER_TEMP/secrets-values.yaml"
       - name: Install or upgrade, and roll back if it does not come up

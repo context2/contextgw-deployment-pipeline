@@ -9,7 +9,7 @@
 #   TYPESAFE_API_KEY                                  the gateway's intelligence provider
 #   THUNDER_ADMIN_PASSWORD                            ThunderID's first admin password (otherwise it is generated)
 #   R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, R2_ACCOUNT_ID   Cloudflare R2: the gateway's data volume lives there (storage class r2)
-#   DB_DSN                                      the PostgreSQL (with pgvector) both the gateway and the control plane use: one DSN for both
+#   DB_DSN                                            optional; both the gateway and the control plane use it (otherwise postgres-0, database contextgw)
 #   GHCR_USER, GHCR_TOKEN                             to pull private images from ghcr.io
 set -euo pipefail
 
