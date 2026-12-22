@@ -1,20 +1,20 @@
 # Context Gateway SaaS: deployment guide
 
-How to put the SaaS on a K3s cluster, from nothing to signed in. Everything is done by the `deploy` workflow of
-`context2/contextgw-deployment-pipeline`; you make the cluster, the DNS names and the secrets, then run it.
+How to put the SaaS on a K3s cluster, from nothing to signed in. The `deploy` workflow of
+`context2/contextgw-deployment-pipeline` does the work; you make the cluster, the DNS names and the secrets.
 
 ## What runs
 
 | Service | Public name | What it is |
 |---|---|---|
-| `contextgw` | `console.cxt2.xyz` | The gateway and its console (1 to 4 replicas) |
-| `contextgw-cp` | `control.cxt2.xyz` | The control plane: tenants, plans, models, plugins, billing, users, mail |
+| `contextgw` | `console.cxt2.xyz` | Gateway and console, 1 to 4 replicas |
+| `contextgw-cp` | `control.cxt2.xyz` | Control plane |
 | `thunderid` | `thunderid.cxt2.xyz` | Users and sign-in |
-| `openobserve` | `obs.cxt2.xyz` | Logs, traces and metrics |
-| `postgres`, `valkey` | none | The database and the shared cache. Only reachable inside the cluster |
+| `openobserve` | `obs.cxt2.xyz` | Logs, traces, metrics |
+| `postgres`, `valkey` | none | Database and cache, cluster only |
 
-Every service is a `ClusterIP`; Traefik routes the four public names and cert-manager issues their certificates. The gateway and
-the control plane use one PostgreSQL database and one DSN (`DB_DSN`). ThunderID keeps its own four databases in the same server.
+Every service is a `ClusterIP`. Traefik routes the four public names and cert-manager issues their certificates. The gateway and
+the control plane share one database (`DB_DSN`); ThunderID keeps its own four databases on the same server.
 
 ## What you need
 
@@ -25,61 +25,64 @@ the control plane use one PostgreSQL database and one DSN (`DB_DSN`). ThunderID 
 | Minimum | 2 vCPU | 4 GB | 40 GB |
 | Recommended | 4 vCPU | 8 GB | 80 GB |
 
-The chart asks for about 0.5 core and 1.6 GB; K3s, Traefik and cert-manager take about another 0.5 core and 1 GB. The recommended size
-leaves room for the gateway to scale to 4 replicas.
+The recommended size leaves room for the gateway to scale to 4 replicas.
 
-**On the server:** Linux, K3s installed (`curl -sfL https://get.k3s.io | sh -`). The workflow installs what is missing on top of
-it: Traefik (if no ingress class `traefik`), the local-path provisioner, metrics-server, cert-manager and the issuer `letsencrypt`.
-Ports 80 and 443 must be open to the internet (Let's Encrypt needs port 80).
+**On the server:** Linux with K3s (`curl -sfL https://get.k3s.io | sh -`). The workflow adds what is missing: Traefik, the
+local-path provisioner, metrics-server, cert-manager and the issuer `letsencrypt`. Ports 80 and 443 must be open (Let's Encrypt needs 80).
 
-**DNS:** four `A` records pointing at the server's public address: `console`, `control`, `thunderid` and `obs` under `cxt2.xyz`. Make
-them before the first deploy; certificates cannot be issued until they resolve.
+**DNS:** four `A` records to the server's public address: `console`, `control`, `thunderid` and `obs` under `cxt2.xyz`. Make them
+before the first deploy; certificates are not issued until they resolve.
 
-**Cloudflare R2 (optional):** make a bucket (for example `contextgw`) and an API token with Object Read & Write on it. The gateway's
-data volume then lives there and is shared by all replicas. PostgreSQL and OpenObserve stay on the node's disk: a database cannot
-run on an object store.
+**A PostgreSQL** with the `vector` extension, for `DB_DSN`. A managed one keeps the data if the cluster is lost.
 
-**A PostgreSQL** with the `vector` extension, for `DB_DSN`. A managed one is best (the data survives the cluster).
+**A Google Chat space** with an incoming webhook, for the logins.
 
-**A Google Chat space** with an incoming webhook, where the logins are sent after a deploy.
+**Cloudflare R2 (optional):** a bucket (for example `contextgw`) and an API token with Object Read & Write on it. The gateway's data
+volume then lives there, shared by all replicas. PostgreSQL and OpenObserve stay on the node's disk.
 
-**Images and chart.** They are published as `ghcr.io/context2/contextgw`, `ghcr.io/context2/contextgw-cp` and
-`oci://ghcr.io/context2/charts/contextgw`. Make the three packages public in GitHub (Packages, the package's settings, Change
-visibility), or set the secret `GHCR_PULL_TOKEN` (a token with `read:packages`).
+**Images and chart:** `ghcr.io/context2/contextgw`, `ghcr.io/context2/contextgw-cp` and `oci://ghcr.io/context2/charts/contextgw`.
+Make the three packages public, or set `GHCR_PULL_TOKEN` (a token with `read:packages`).
 
 ## GitHub setup
 
-In `context2/contextgw-deployment-pipeline`, Settings, Environments, make an environment named `production`. Put these in it (a
-repository secret works too).
+In Settings, Environments, make an environment named `production` and add these.
 
 **Secrets**
 
-| Secret | Needed | What for |
+| Secret | Needed | What |
 |---|---|---|
-| `KUBE_CONFIG` | yes | The cluster's kubeconfig in base64: `base64 -w0 /etc/rancher/k3s/k3s.yaml`, with `server:` changed to the public address |
-| `DB_DSN` | yes | `postgresql://user:password@host:5432/contextgw`, for the gateway and the control plane |
-| `GOOGLE_WEBHOOK` | yes | The chat space's webhook URL, where the logins go |
-| `SENDPULSE_SMTP_USER`, `SENDPULSE_SMTP_PASSWORD` | yes | Mail over SendPulse SMTP (SendPulse, Settings, SMTP) |
-| `SENDPULSE_API_ID`, `SENDPULSE_API_SECRET` | no | SendPulse's REST API, for delivery status |
-| `CP_SECRET_KEY` | yes | A Fernet key that encrypts the gateways' secrets at rest: `python3 -c "from cryptography.fernet import Fernet;print(Fernet.generate_key().decode())"` |
-| `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_ACCOUNT_ID` | no | Cloudflare R2 for the gateway volume |
-| `STRIPE_SECRET_KEY` | no | Invoices in Stripe |
-| `TYPESAFE_API_KEY` | no | The gateway's intelligence provider |
-| `THUNDER_ADMIN_PASSWORD` | no | ThunderID's first admin password (otherwise it is generated) |
-| `GHCR_PULL_TOKEN` | no | Only if the packages stay private |
+| `KUBE_CONFIG` | yes | Kubeconfig in base64 (see below) |
+| `DB_DSN` | yes | `postgresql://user:password@host:5432/contextgw` |
+| `GOOGLE_WEBHOOK` | yes | Chat space webhook URL |
+| `SENDPULSE_SMTP_USER` | yes | SendPulse SMTP login |
+| `SENDPULSE_SMTP_PASSWORD` | yes | SendPulse SMTP password |
+| `CP_SECRET_KEY` | yes | Fernet key (see below) |
+| `SENDPULSE_API_ID`, `SENDPULSE_API_SECRET` | no | Delivery status |
+| `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_ACCOUNT_ID` | no | R2 gateway volume |
+| `STRIPE_SECRET_KEY` | no | Stripe invoices |
+| `TYPESAFE_API_KEY` | no | The gateway's AI provider key |
+| `THUNDER_ADMIN_PASSWORD` | no | Else generated |
+| `GHCR_PULL_TOKEN` | no | Private packages only |
+
+```bash
+# KUBE_CONFIG: first change server: in the file to the public address
+base64 -w0 /etc/rancher/k3s/k3s.yaml
+# CP_SECRET_KEY
+python3 -c "from cryptography.fernet import Fernet;print(Fernet.generate_key().decode())"
+```
 
 **Variables**
 
-| Variable | Needed | What for |
+| Variable | Needed | What |
 |---|---|---|
-| `LETSENCRYPT_EMAIL` | yes | The account for certificates |
-| `MAIL_FROM` | yes | The sender, an address SendPulse has verified, for example `Context Gateway <no-reply@cxt2.xyz>` |
-| `R2_BUCKET` | no | The bucket (default `contextgw`) |
-| `DOMAIN_CONSOLE`, `DOMAIN_CONTROL`, `DOMAIN_THUNDERID`, `DOMAIN_OBS` | no | Only if the names differ from the ones above |
+| `LETSENCRYPT_EMAIL` | yes | Certificate account |
+| `MAIL_FROM` | yes | Verified sender, e.g. `Context Gateway <no-reply@cxt2.xyz>` |
+| `R2_BUCKET` | no | Default `contextgw` |
+| `DOMAIN_CONSOLE`, `DOMAIN_CONTROL`, `DOMAIN_THUNDERID`, `DOMAIN_OBS` | no | Other public names |
 
 ## Deploy
 
-### 1. The first run
+### 1. Run
 
 Actions, `deploy`, Run workflow: version `0.1.0` (or `local` for the checkout's chart), namespace `saas`, runner `ubuntu-latest`.
 
@@ -88,26 +91,21 @@ It does, in order:
 1. Reads the kubeconfig and checks it reaches the cluster.
 2. Makes the cluster ready: Traefik, local-path (and the R2 CSI driver when R2 is set), metrics-server, cert-manager, the issuer.
 3. Stops if `DB_DSN` is missing.
-4. Makes the Secrets from the environment and a values file that names them.
-5. Runs `helm upgrade --install` with `--atomic`: a release that does not come up is rolled back.
-6. Checks every pod is ready, every service is a `ClusterIP`, and the three services answer.
-7. Sends the logins to the Google Chat space.
+4. Makes the Secrets and a values file that names them.
+5. Runs `helm upgrade --install --atomic`: a release that does not come up is rolled back.
+6. Checks every pod is ready, every service is a `ClusterIP`, and the services answer.
+7. Sends the logins to the chat space.
 
-It takes about 5 to 10 minutes on a fresh server, mostly pulling images.
+It takes about 5 to 10 minutes on a fresh server.
 
 ### 2. Sign in
 
-There is nothing to make by hand. On the first install the chart:
+Nothing to make by hand: the chart makes the three ThunderID clients (gateway console, control plane sign-in, control plane Users
+page) with generated secrets on the first install, and keeps them on upgrade.
 
-- generates the secrets for three ThunderID clients (the gateway console's sign-in, the control plane's sign-in, and the control plane's
-  client for the Users page) and keeps them on upgrade;
-- gives ThunderID a bootstrap file for each, so ThunderID creates them when it is first set up;
-- starts the control plane with sign-in on.
-
-The chat message has ThunderID's admin login. Open `https://control.cxt2.xyz` and sign in with it: **the first person to sign in becomes
-the control plane's admin**, and is kept as one. To add others, make the groups `cp-admin` (full access) and `cp-viewer` (read only) in
-ThunderID's console and put people in them. A person who signs in to the gateway console for the first time waits for an admin's
-approval. The first gateway registers itself.
+Open `https://control.cxt2.xyz` and sign in with ThunderID's admin login from the chat message. **The first person to sign in becomes
+the control plane's admin.** For others, make the groups `cp-admin` (full access) and `cp-viewer` (read only) in ThunderID's console.
+A person who signs in to the gateway console for the first time waits for an admin's approval.
 
 ### 3. Check
 
@@ -125,12 +123,12 @@ All pods `Running`, four certificates `READY True`, both answers `200`.
 | Where | Login |
 |---|---|
 | ThunderID `/console` | `admin` and the password in the message |
-| Control plane | The ThunderID admin login. The first person to sign in becomes the admin; others need the group `cp-admin` or `cp-viewer`. There is no separate password |
-| OpenObserve | The email and password in the message |
-| Gateway console | Sign in with ThunderID (the client is made by the chart); the first admin is approved with `cx link`. The message has the control secret, which the control plane signs its calls with |
-| PostgreSQL | The in-cluster password, for the cluster's own use |
+| Control plane | ThunderID admin login; no separate password |
+| OpenObserve | Email and password in the message |
+| Gateway console | Sign in with ThunderID; the message has the control secret |
+| PostgreSQL | In-cluster password |
 
-The chat space is where these live, so keep it small and private. To read them again without the chat:
+Keep the chat space small and private. To read the logins again:
 
 ```bash
 kubectl -n saas get secret thunderid-admin-credentials -o jsonpath='{.data.admin-password}' | base64 -d
@@ -139,36 +137,32 @@ kubectl -n saas get secret contextgw-openobserve -o jsonpath='{.data.ZO_ROOT_USE
 
 ## Upgrade, roll back
 
-- **Upgrade:** run `deploy` with the new chart version. The Secrets and the volumes are kept.
-- **Roll back:** a failed upgrade rolls back by itself (`--atomic`). To go back on purpose: `helm -n saas rollback contextgw`.
+- **Upgrade:** run `deploy` with the new chart version. Secrets and volumes are kept.
+- **Roll back:** a failed upgrade rolls back by itself. To go back on purpose: `helm -n saas rollback contextgw`.
 - **Settings:** change a variable or secret in GitHub and run `deploy` again.
 
 ## Release a new version
 
-Each repository releases on its own tag; the chart's defaults name the image versions.
-
-1. `contextgw`: `make release VERSION=X.Y.Z` (writes the changelog, tags `vX.Y.Z`). The tag publishes `ghcr.io/context2/contextgw:X.Y.Z`.
+1. `contextgw`: `make release VERSION=X.Y.Z`. The tag publishes `ghcr.io/context2/contextgw:X.Y.Z`.
 2. `contextgw-cp`: bump `version` in `pyproject.toml`, merge, tag `vX.Y.Z`. The tag publishes `ghcr.io/context2/contextgw-cp:X.Y.Z`.
-3. `contextgw-deployment-pipeline`: set the two image tags in `charts/contextgw/values.yaml`, bump `version` and `appVersion` in
-   `Chart.yaml`, merge, tag `vX.Y.Z`. The tag runs the end-to-end test, publishes the chart and installs the published chart on a fresh
-   K3s cluster to check it.
+3. This repository: set the two image tags in `charts/contextgw/values.yaml`, bump `version` and `appVersion` in `Chart.yaml`,
+   merge, tag `vX.Y.Z`. The tag runs the end-to-end test and publishes the chart.
 4. Run `deploy` with that chart version.
 
 ## When something is wrong
 
 | What you see | Look at |
 |---|---|
-| `deploy` stops at "The database DSN is needed" | Set the secret `DB_DSN` |
-| `ImagePullBackOff` | The packages are private: make them public, or set `GHCR_PULL_TOKEN` |
-| A certificate stays `False` | `kubectl -n saas describe certificate`; the DNS name must resolve to the server and port 80 must be open |
-| Sign-in to the control plane is refused | ThunderID makes the clients only when it is first set up; check `kubectl -n saas logs job/thunderid-setup` |
-| A PVC stays `Pending` on `r2` | The R2 token or `R2_ACCOUNT_ID` is wrong: `kubectl -n kube-system logs sts/csi-s3-provisioner` |
-| No mail | `kubectl -n saas logs deploy/contextgw-cp`, and the Mail page of the control plane; the sender must be verified in SendPulse |
-| Everything is down after a restart | `kubectl -n saas get pods`; the database must be reachable at `DB_DSN` |
+| `deploy` stops at "The database DSN is needed" | Set `DB_DSN` |
+| `ImagePullBackOff` | Make the packages public, or set `GHCR_PULL_TOKEN` |
+| A certificate stays `False` | `kubectl -n saas describe certificate`; DNS and port 80 |
+| Control plane sign-in refused | `kubectl -n saas logs job/thunderid-setup` |
+| A PVC stays `Pending` on `r2` | R2 token or `R2_ACCOUNT_ID`: `kubectl -n kube-system logs sts/csi-s3-provisioner` |
+| No mail | `kubectl -n saas logs deploy/contextgw-cp`; the sender must be verified in SendPulse |
+| Down after a restart | `kubectl -n saas get pods`; `DB_DSN` must be reachable |
 
 ## Not covered yet
 
-- R2 has only been checked by rendering the chart. Run one deploy with R2 and watch the first volume bind before trusting it.
-- The three ThunderID clients are made from bootstrap files whose field names I took from ThunderID's schema and one doc example; the end-to-end test checks each client exists and its secret works, but a full browser sign-in has not been run. The bootstrap runs on the first install only: changing a client later means editing it in ThunderID.
-- Sending the logins to a chat space puts them where the space's members can read them. Rotate them if the space grows.
-- One node means one point of failure. Use a managed PostgreSQL, and keep backups of the bucket and the database.
+- R2 has only been checked by rendering the chart. Watch the first volume bind on a real deploy.
+- A full browser sign-in through the ThunderID clients has not been run. The clients are made on the first install only; change them later in ThunderID.
+- One node is one point of failure. Use a managed PostgreSQL and back up the bucket and the database.
