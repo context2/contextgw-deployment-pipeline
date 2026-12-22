@@ -23,6 +23,13 @@ spec:
       containers:
         - name: wait
           image: "{{ .Values.postgres.image.repository }}:{{ .Values.postgres.image.tag }}"
+          env:
+            - name: PGPASSWORD
+              valueFrom: {secretKeyRef: {name: {{ .Values.postgres.auth.existingSecret }}, key: postgres-password}}
+            - name: CONTEXTGW_PASSWORD
+              valueFrom: {secretKeyRef: {name: {{ .Values.postgres.auth.existingSecret }}, key: contextgw-password}}
+            - name: THUNDER_PASSWORD
+              valueFrom: {secretKeyRef: {name: {{ .Values.postgres.auth.existingSecret }}, key: thunder-password}}
           command:
             - sh
             - -c
@@ -31,5 +38,15 @@ spec:
               # the first start runs the init script and then restarts the server: wait until it stays up
               sleep 5
               until pg_isready -h postgres -p 5432 -U postgres; do sleep 2; done
+              # the init script runs once and can be cut short on a slow volume: make sure its roles and databases exist
+              psql -h postgres -U postgres -d postgres -v ON_ERROR_STOP=1 <<SQL
+              SELECT 'CREATE ROLE contextgw LOGIN PASSWORD ''$CONTEXTGW_PASSWORD''' WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'contextgw') \gexec
+              SELECT 'CREATE ROLE thunder LOGIN PASSWORD ''$THUNDER_PASSWORD''' WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'thunder') \gexec
+              SELECT 'CREATE DATABASE contextgw OWNER contextgw' WHERE NOT EXISTS (SELECT 1 FROM pg_database WHERE datname = 'contextgw') \gexec
+              {{- range .Values.postgres.thunderDatabases }}
+              SELECT 'CREATE DATABASE {{ . }} OWNER thunder' WHERE NOT EXISTS (SELECT 1 FROM pg_database WHERE datname = '{{ . }}') \gexec
+              {{- end }}
+              SQL
+              psql -h postgres -U postgres -d contextgw -v ON_ERROR_STOP=1 -c 'CREATE EXTENSION IF NOT EXISTS vector'
           securityContext: {allowPrivilegeEscalation: false, capabilities: {drop: [ALL]}}
           resources: {requests: {cpu: 10m, memory: 16Mi}}
