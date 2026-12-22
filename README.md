@@ -32,8 +32,7 @@ In Settings, Environments, make an environment named `production` and add these.
 | `KUBE_CONFIG` | Required. Kubeconfig, base64 |
 | `DB_DSN` | Required. PostgreSQL DSN |
 | `GOOGLE_WEBHOOK` | Required. Chat space for the logins |
-| `SENDPULSE_SMTP_USER` | Required. SMTP login |
-| `SENDPULSE_SMTP_PASSWORD` | Required. SMTP password |
+| `RESEND_API_KEY` | Required. Resend API key |
 | `CP_SECRET_KEY` | Required. Fernet key |
 | `R2_ACCESS_KEY_ID` | R2 access key |
 | `R2_SECRET_ACCESS_KEY` | R2 secret key |
@@ -41,8 +40,6 @@ In Settings, Environments, make an environment named `production` and add these.
 | `STRIPE_SECRET_KEY` | Stripe invoices |
 | `TYPESAFE_API_KEY` | The gateway's AI provider key |
 | `THUNDER_ADMIN_PASSWORD` | ThunderID admin password |
-| `SENDPULSE_API_ID` | SendPulse API id |
-| `SENDPULSE_API_SECRET` | SendPulse API secret |
 | `GHCR_PULL_TOKEN` | Private image pulls |
 
 | Variable | What |

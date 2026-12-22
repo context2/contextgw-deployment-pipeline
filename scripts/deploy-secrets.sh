@@ -3,8 +3,7 @@
 # names the ones that exist. A Secret whose variable is not set is skipped: the chart then runs without that feature.
 # usage: scripts/deploy-secrets.sh <namespace> <values file to write>
 #
-#   SENDPULSE_SMTP_USER, SENDPULSE_SMTP_PASSWORD      mail over SendPulse SMTP
-#   SENDPULSE_API_ID, SENDPULSE_API_SECRET            optional: the REST API, for the api transport and delivery status
+#   RESEND_API_KEY                                    mail over Resend
 #   CP_SECRET_KEY                                     a Fernet key that encrypts the gateways' secrets at rest
 #   STRIPE_SECRET_KEY                                 invoices in Stripe
 #   TYPESAFE_API_KEY                                  the gateway's intelligence provider
@@ -31,10 +30,8 @@ secret() {
   echo "secret $name"
 }
 
-if SENDPULSE_SMTP_USER_set=${SENDPULSE_SMTP_USER:-} && [ -n "$SENDPULSE_SMTP_USER_set" ] && [ -n "${SENDPULSE_SMTP_PASSWORD:-}" ]; then
-  CP_SMTP_USER=$SENDPULSE_SMTP_USER CP_SMTP_PASSWORD=$SENDPULSE_SMTP_PASSWORD CP_SENDPULSE_ID=${SENDPULSE_API_ID:-} CP_SENDPULSE_SECRET=${SENDPULSE_API_SECRET:-} \
-    secret sendpulse CP_SMTP_USER CP_SMTP_PASSWORD CP_SENDPULSE_ID CP_SENDPULSE_SECRET
-  printf 'controlPlane:\n  mail: {existingSecret: sendpulse}\n' >> "$OUT"
+if RESEND_API_KEY=${RESEND_API_KEY:-} && secret resend RESEND_API_KEY; then
+  printf 'controlPlane:\n  mail: {existingSecret: resend}\n' >> "$OUT"
 fi
 if secret contextgw-cp-encryption CP_SECRET_KEY; then
   printf 'controlPlane:\n  encryption: {existingSecret: contextgw-cp-encryption}\n' >> "$OUT"
