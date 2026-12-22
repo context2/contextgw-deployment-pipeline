@@ -50,8 +50,8 @@ fi
 if STRIPE_KEY=${STRIPE_SECRET_KEY:-} && CP_STRIPE_KEY=$STRIPE_KEY secret contextgw-cp-stripe CP_STRIPE_KEY; then
   printf 'controlPlane:\n  stripe: {existingSecret: contextgw-cp-stripe}\n' >> "$OUT"
 fi
+# the gateway's intelligence provider key
 if secret contextgw-extra TYPESAFE_API_KEY; then
-  # the intelligence provider, which reads its key from this variable
   printf 'gateway:\n  extraEnvFrom: [contextgw-extra]\n  config:\n    intelligence: {enabled: true, provider: {type: typesafe, api_key: "env:TYPESAFE_API_KEY"}}\n' >> "$OUT"
 fi
 if THUNDER_PASSWORD=${THUNDER_ADMIN_PASSWORD:-} && password=$THUNDER_PASSWORD secret thunderid-admin password; then

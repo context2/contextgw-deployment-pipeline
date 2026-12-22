@@ -15,7 +15,7 @@ fi
 val() { kubectl -n "$NS" get secret "$1" -o "jsonpath={.data.$2}" 2>/dev/null | base64 -d 2>/dev/null || true; }
 mask() { [ -z "${GITHUB_ACTIONS:-}" ] || for v in "$@"; do [ -z "$v" ] || echo "::add-mask::$v"; done; }
 
-thunder_user=admin
+thunder_user="admin"
 thunder_pass=$(val thunderid-admin password)
 [ -n "$thunder_pass" ] || thunder_pass=$(val thunderid-admin-credentials admin-password)
 oo_user=$(val contextgw-openobserve ZO_ROOT_USER_EMAIL)

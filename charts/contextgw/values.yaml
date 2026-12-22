@@ -49,6 +49,9 @@ gateway:
   podDisruptionBudget: {enabled: true, maxUnavailable: 1}
   service: {port: 8080}
   database: {existingSecret: contextgw-db, key: gateway-dsn, dsn: ""}
+  # People sign in to the console with ThunderID. The chart makes the client (its secret is generated) in ThunderID and sets it here.
+  # A new person waits for an admin's approval, and `cx link` still signs an admin in.
+  sso: {enabled: true, clientId: contextgw-console}
   control: {enabled: true, issuer: control.cxt2.xyz, existingSecret: contextgw-control, secretKey: CONTROL_PLANE_SECRET, secret: "", consoleHost: console.cxt2.xyz}
   valkey: {url: "redis://valkey:6379"}
   # The gateway's own settings for the SaaS; they are merged over the gateway's defaults
@@ -153,6 +156,8 @@ thunderid:
   persistence: {enabled: false}
   certs: {persistence: {storageClass: local-path, size: 16Mi}}
   secrets: {persistence: {storageClass: local-path, size: 16Mi}}
+  bootstrap:
+    configMap: {name: thunderid-bootstrap-gateway, files: [20-gateway-console.yaml]}
   configuration:
     server:
       httpOnly: true

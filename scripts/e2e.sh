@@ -66,6 +66,15 @@ check "the console is served" "[ \"\$(call GET http://127.0.0.1:$CP/)\" = 200 ]"
 
 check "OpenObserve is up" "wait_for oo 120 \"[ \\\"\\\$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:$OO/healthz)\\\" = 200 ]\""
 
+section "The gateway console signs in with ThunderID, with a client the chart made"
+SSO_ID=$(kubectl -n saas get secret contextgw-sso -o jsonpath='{.data.SSO_CLIENT_ID}' | base64 -d)
+SSO_SECRET=$(kubectl -n saas get secret contextgw-sso -o jsonpath='{.data.SSO_CLIENT_SECRET}' | base64 -d)
+token_error() { curl -sS -u "$1:$2" -d grant_type=authorization_code -d code=not-a-code -d "redirect_uri=https://console.cxt2.xyz/console/callback" \
+  "http://127.0.0.1:$TH/oauth2/token" | jq -r '.error // .code // "none"'; }
+check "the chart made a client id and a secret" "[ -n '$SSO_ID' ] && [ \${#SSO_SECRET} -ge 32 ]"
+check "ThunderID knows the client and its secret (a bad code is refused, the client is not)" "[ \"\$(token_error '$SSO_ID' '$SSO_SECRET')\" != invalid_client ] && [ \"\$(token_error '$SSO_ID' wrong-secret)\" = invalid_client ]"
+check "the gateway sends a person to sign in at ThunderID" "[ \"\$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:$GW/console/login)\" = 302 ] && curl -s -o /dev/null -D - http://127.0.0.1:$GW/console/login | grep -i '^location:' | grep -q 'thunderid.cxt2.xyz/oauth2/authorize'"
+
 section "The control plane manages the gateway"
 check "the bootstrap registered the gateway and it is connected" \
   "wait_for gw 60 \"[ \\\"\\\$(curl -fsS http://127.0.0.1:$CP/api/overview | jq -r '.gateways[0].connected')\\\" = true ]\""

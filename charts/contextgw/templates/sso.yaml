@@ -1,0 +1,54 @@
+{{- if .Values.gateway.sso.enabled }}
+{{- $ns := .Release.Namespace }}
+{{- $secret := include "saas.keep" (dict "ns" $ns "secret" "contextgw-sso" "key" "SSO_CLIENT_SECRET") }}
+{{- $id := .Values.gateway.sso.clientId }}
+{{- $base := printf "https://%s" .Values.domains.console }}
+apiVersion: v1
+kind: Secret
+metadata:
+  name: contextgw-sso
+  labels: {app.kubernetes.io/part-of: contextgw}
+  annotations:
+    helm.sh/hook: pre-install
+    helm.sh/hook-weight: "-50"
+    helm.sh/hook-delete-policy: before-hook-creation
+type: Opaque
+stringData:
+  SSO_CLIENT_ID: {{ $id | quote }}
+  SSO_CLIENT_SECRET: {{ $secret | quote }}
+---
+# ThunderID reads this when it is first set up, and makes the gateway console's sign-in client from it
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: thunderid-bootstrap-gateway
+  labels: {app.kubernetes.io/part-of: contextgw}
+  annotations:
+    helm.sh/hook: pre-install
+    helm.sh/hook-weight: "-38"
+    helm.sh/hook-delete-policy: before-hook-creation
+data:
+  20-gateway-console.yaml: |
+    resource_type: application
+    name: Context Gateway console
+    type: fullstack
+    inboundAuthConfig:
+      - type: oauth2
+        config:
+          clientId: {{ $id | quote }}
+          clientSecret: {{ $secret | quote }}
+          redirectUris:
+            - {{ printf "%s/console/callback" $base | quote }}
+          postLogoutRedirectUris:
+            - {{ printf "%s/console" $base | quote }}
+          grantTypes: [authorization_code, refresh_token]
+          responseTypes: [code]
+          tokenEndpointAuthMethod: client_secret_basic
+          pkceRequired: true
+          scopes: [openid, profile, email, groups]
+          scopeClaims:
+            groups: [groups]
+          token:
+            idToken:
+              userAttributes: [email, name, groups]
+{{- end }}
