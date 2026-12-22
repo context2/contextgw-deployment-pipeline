@@ -1,5 +1,6 @@
 name: release
-# A tag vX.Y.Z: test the pinned sources, publish their images and the chart, and make the GitHub release
+# A tag vX.Y.Z: test the sources versions.env pins, publish the chart, and verify the published chart on a fresh K3s cluster.
+# The images are released by their own repositories (contextgw and contextgw-cp); the chart's defaults name them.
 on:
   push:
     tags: ["v*"]
@@ -11,56 +12,18 @@ jobs:
     uses: ./.github/workflows/e2e.yml
     permissions:
       contents: read
-  images:
-    needs: test
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - id: refs
-        run: . versions.env && echo "gateway=$GATEWAY_REF" >> "$GITHUB_OUTPUT" && echo "cp=$CP_REF" >> "$GITHUB_OUTPUT"
-      - uses: actions/checkout@v4
-        with: {repository: context2/contextgw, ref: "${{ steps.refs.outputs.gateway }}", path: src/contextgw}
-      - uses: actions/checkout@v4
-        with: {repository: context2/contextgw-cp, ref: "${{ steps.refs.outputs.cp }}", path: src/contextgw-cp}
-      - uses: docker/setup-qemu-action@v3
-      - uses: docker/setup-buildx-action@v3
-      - uses: docker/login-action@v3
-        with: {registry: ghcr.io, username: "${{ github.actor }}", password: "${{ secrets.GITHUB_TOKEN }}"}
-      - run: echo "VERSION=${GITHUB_REF_NAME#v}" >> "$GITHUB_ENV"
-      - name: Every marketplace module, so the SaaS image has all the plugins
-        id: modules
-        run: |
-          python3 - <<'PY' >> "$GITHUB_OUTPUT"
-          import pathlib, tomllib
-          names = list(tomllib.loads(pathlib.Path("src/contextgw/modules/marketplace.toml").read_text())["modules"])
-          print("list=" + ",".join(names))
-          PY
-      - uses: docker/build-push-action@v6
-        with:
-          context: src/contextgw
-          build-args: CONTEXTGW_MODULES=${{ steps.modules.outputs.list }}
-          push: true
-          platforms: linux/amd64,linux/arm64
-          tags: ghcr.io/context2/saas/contextgw:${{ env.VERSION }}
-          cache-from: type=gha,scope=gateway
-      - uses: docker/build-push-action@v6
-        with:
-          context: src/contextgw-cp
-          push: true
-          platforms: linux/amd64,linux/arm64
-          tags: ghcr.io/context2/saas/contextgw-cp:${{ env.VERSION }}
-          cache-from: type=gha,scope=cp
   chart:
-    needs: images
+    needs: test
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: azure/setup-helm@v4
         with: {version: v3.17.1}
       - run: echo "VERSION=${GITHUB_REF_NAME#v}" >> "$GITHUB_ENV"
+      - name: The chart's version is the tag
+        run: test "$(grep '^version:' charts/contextgw/Chart.yaml | awk '{print $2}')" = "$VERSION"
       - run: helm dependency build charts/contextgw
-      - name: Package, with the images' tag as the chart's appVersion
-        run: helm package charts/contextgw --version "$VERSION" --app-version "$VERSION"
+      - run: helm package charts/contextgw
       - name: Publish to GitHub Container Registry
         run: |
           echo "${{ secrets.GITHUB_TOKEN }}" | helm registry login ghcr.io -u "${{ github.actor }}" --password-stdin
@@ -68,3 +31,11 @@ jobs:
       - name: GitHub release
         env: {GH_TOKEN: "${{ github.token }}"}
         run: gh release create "$GITHUB_REF_NAME" "contextgw-${VERSION}.tgz" --title "$GITHUB_REF_NAME" --generate-notes
+  verify:
+    needs: chart
+    uses: ./.github/workflows/verify-release.yml
+    with:
+      version: ${{ github.ref_name }}
+    permissions:
+      contents: read
+      packages: read

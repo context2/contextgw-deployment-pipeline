@@ -1,0 +1,19 @@
+# Verifying a release: the published chart with its default images, sign-in off and mail to a catcher, on a fresh cluster.
+bootstrap:
+  registerGateway: true
+  gatewayId: eu-1
+  gatewayName: Release check
+  region: ci
+controlPlane:
+  auth: {disabled: true}
+  signupGateway: eu-1
+  idp: {url: ""}
+  mail:
+    existingSecret: ci-mail
+    host: mailpit
+    port: 1025
+    security: none
+openobserve:
+  resources:
+    requests: {cpu: 50m, memory: 256Mi}
+    limits: {cpu: "1", memory: 1Gi}

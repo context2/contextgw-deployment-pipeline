@@ -1,0 +1,53 @@
+name: verify-release
+# Installs a published chart, from the registry and with its default images, on a fresh K3s cluster, and checks it as a visitor would.
+on:
+  workflow_dispatch:
+    inputs:
+      version: {description: "The chart version to verify, e.g. 0.1.0", required: true}
+  workflow_call:
+    inputs:
+      version: {type: string, required: true}
+permissions:
+  contents: read
+  packages: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 80
+    steps:
+      - uses: actions/checkout@v4
+      - uses: azure/setup-helm@v4
+        with: {version: v3.17.1}
+      - name: Room for the images
+        run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc && df -h /
+      - name: K3s, with nothing else
+        run: |
+          curl -sfL https://get.k3s.io | INSTALL_K3S_EXEC="--write-kubeconfig-mode 644 --disable traefik --disable local-storage --disable metrics-server" sh -
+          echo "KUBECONFIG=/etc/rancher/k3s/k3s.yaml" >> "$GITHUB_ENV"
+      - name: Make the cluster ready
+        env: {ISSUER_KIND: selfsigned}
+        run: scripts/bootstrap-cluster.sh
+      - name: A mail catcher and the mail login
+        run: |
+          kubectl -n saas apply -f ci/mailpit.yaml
+          kubectl -n saas create secret generic ci-mail --from-literal=CP_SMTP_USER=ci --from-literal=CP_SMTP_PASSWORD=ci
+          kubectl -n saas rollout status deploy/mailpit --timeout=180s
+      - name: Install the published chart
+        env:
+          GHCR_USER: ${{ github.actor }}
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          scripts/deploy-secrets.sh saas "$RUNNER_TEMP/secrets-values.yaml"
+          echo "$GHCR_TOKEN" | helm registry login ghcr.io -u "$GHCR_USER" --password-stdin
+          helm upgrade --install contextgw oci://ghcr.io/context2/charts/contextgw --version "${VERSION#v}" -n saas \
+            -f ci/values-released.yaml -f "$RUNNER_TEMP/secrets-values.yaml" --atomic --wait --timeout 40m
+      - name: Check
+        run: scripts/k3s-check.sh saas
+      - name: What the cluster looks like when something failed
+        if: failure()
+        run: |
+          kubectl get nodes,pods,svc,ingress,certificate,pvc -A -o wide || true
+          kubectl -n saas get events --sort-by=.lastTimestamp | tail -60 || true
+          for p in $(kubectl -n saas get pods -o name); do echo "=== $p"; kubectl -n saas logs "$p" --all-containers --tail=50 || true; done
