@@ -19,7 +19,7 @@ OUT=${2:?values file}
 kubectl create namespace "$NS" --dry-run=client -o yaml | kubectl apply -f -
 
 # the lines under each top-level key; each key is written once, since a values file keeps only the last of a repeated key
-gateway="" controlplane="" thunderid="" storage=""
+gateway="" controlplane="" thunderid="" thunderdeploy="" storage=""
 
 # a Secret from the variables that are set; the names of the keys are the variables'
 secret() {
@@ -54,6 +54,7 @@ if [ -n "${R2_ACCESS_KEY_ID:-}" ] && [ -n "${R2_SECRET_ACCESS_KEY:-}" ] && [ -n 
   storage+="  r2: {enabled: true, bucket: \"${R2_BUCKET:-contextgw}\"}"$'\n'
   gateway+=$'  persistence: {accessMode: ReadWriteMany}\n'
   thunderid+=$'  certs: {persistence: {storageClass: r2-static}}\n  secrets: {persistence: {storageClass: r2-static}}\n'
+  thunderdeploy+=$'    securityContext: {enableFsGroup: false}\n'
 fi
 if gateway_dsn=${DB_DSN:-} && [ -n "$gateway_dsn" ]; then
   kubectl -n "$NS" create secret generic contextgw-external-db --from-literal=gateway-dsn="$gateway_dsn" --dry-run=client -o yaml | kubectl apply -f - >/dev/null
@@ -66,9 +67,10 @@ if [ -n "${GHCR_TOKEN:-}" ]; then
   echo "secret ghcr-pull"
   gateway+=$'  imagePullSecrets: [{name: ghcr-pull}]\n'
   controlplane+=$'  imagePullSecrets: [{name: ghcr-pull}]\n'
-  thunderid+=$'  deployment:\n    image: {imagePullSecret: ghcr-pull}\n'
+  thunderdeploy+=$'    image: {imagePullSecret: ghcr-pull}\n'
 fi
 
+[ -z "$thunderdeploy" ] || thunderid+="  deployment:"$'\n'"$thunderdeploy"
 {
   [ -z "$storage" ] || printf 'storage:\n%s' "$storage"
   [ -z "$gateway" ] || printf 'gateway:\n%s' "$gateway"

@@ -25,8 +25,11 @@ spec:
         runAsNonRoot: true
         runAsUser: 999
         runAsGroup: 999
+        {{- if not .Values.storage.r2.enabled }}
+        # on R2 the mount already has the owner; a recursive change of group there would fail or be slow
         fsGroup: 999
         fsGroupChangePolicy: OnRootMismatch
+        {{- end }}
         seccompProfile: {type: RuntimeDefault}
       containers:
         - name: postgres

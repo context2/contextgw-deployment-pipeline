@@ -6,3 +6,5 @@ gateway:
 thunderid:
   certs: {persistence: {storageClass: r2-static}}
   secrets: {persistence: {storageClass: r2-static}}
+  deployment:
+    securityContext: {enableFsGroup: false}

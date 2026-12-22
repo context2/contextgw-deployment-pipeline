@@ -94,6 +94,9 @@ spec:
 {{- fail (printf "with storage.r2 set thunderid.certs.persistence.storageClass and thunderid.secrets.persistence.storageClass to %s" $r.className) }}
 {{- end }}
 {{- end }}
+{{- if $.Values.thunderid.deployment.securityContext.enableFsGroup }}
+{{- fail "with storage.r2 set thunderid.deployment.securityContext.enableFsGroup to false: the R2 mounts carry their owner" }}
+{{- end }}
 {{- $pg := lookup "v1" "PersistentVolumeClaim" $ns "data-postgres-0" }}
 {{- if and $pg (ne (default "" $pg.spec.storageClassName) $r.className) }}
 {{- fail (printf "this release keeps its data on %s; R2 needs a fresh install, the data is not copied: uninstall, delete the PVCs in %s, install again" (default "the default class" $pg.spec.storageClassName) $ns) }}
