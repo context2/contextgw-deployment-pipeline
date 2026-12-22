@@ -103,7 +103,12 @@ about 5 to 10 minutes on a fresh server, mostly pulling images.
 
 ### 2. Make the control plane's sign-in
 
-The chat message has ThunderID's admin login. Open `https://thunderid.cxt2.xyz/console`, sign in, then:
+The gateway console's sign-in client is **made by the chart**: it generates the secret, ThunderID creates the client the first time it is
+set up, and the gateway is given the issuer, client and redirect. You do nothing for it. A person who signs in for the first time waits
+for an admin's approval.
+
+The control plane's clients are made by hand. The chat message has ThunderID's admin login. Open `https://thunderid.cxt2.xyz/console`,
+sign in, then:
 
 1. Make an **application** for sign-in: type web, grant `authorization_code`, redirect URI `https://control.cxt2.xyz/auth/callback`,
    scopes `openid profile email groups`. Copy its client id and secret.
@@ -136,7 +141,7 @@ All pods `Running`, four certificates `READY True`, both answers `200`.
 | ThunderID `/console` | `admin` and the password in the message |
 | Control plane | A ThunderID user in the group `cp-admin` or `cp-viewer`. There is no separate password |
 | OpenObserve | The email and password in the message |
-| Gateway console | Not checked against a real ThunderID yet. The message has the control secret, which the control plane signs its calls with; mint an admin token from the control plane's Gateways page if you need to get in |
+| Gateway console | Sign in with ThunderID (the client is made by the chart); the first admin is approved with `cx link`. The message has the control secret, which the control plane signs its calls with |
 | PostgreSQL | The in-cluster password, for the cluster's own use |
 
 The chat space is where these live, so keep it small and private. To read them again without the chat:
@@ -178,5 +183,6 @@ Each repository releases on its own tag; the chart's defaults name the image ver
 ## Not covered yet
 
 - R2 has only been checked by rendering the chart. Run one deploy with R2 and watch the first volume bind before trusting it.
+- The gateway console's client is made from a bootstrap file whose field names I took from ThunderID's schema and one doc example; the end-to-end test checks the client exists and its secret works, but a full browser sign-in has not been run.
 - Sending the logins to a chat space puts them where the space's members can read them. Rotate them if the space grows.
 - One node means one point of failure. Use a managed PostgreSQL, and keep backups of the bucket and the database.
