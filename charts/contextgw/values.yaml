@@ -1,6 +1,6 @@
 # The public names the ingresses (managed outside this chart) route to the three ClusterIP services
 domains:
-  thunder: thunder.cxt2.xyz
+  thunderid: thunderid.cxt2.xyz
   console: console.cxt2.xyz
   control: control.cxt2.xyz
 
@@ -62,7 +62,7 @@ controlPlane:
   signupGateway: ""
   database: {existingSecret: contextgw-db, key: cp-dsn, dsn: ""}
   auth: {disabled: false, issuer: "", clientId: "", existingSecret: "", clientSecret: "", sessionSecret: "", adminGroup: cp-admin, viewerGroup: cp-viewer}
-  idp: {url: "http://thunderid-service:8090", clientId: "", existingSecret: "", clientSecret: ""}
+  idp: {url: "http://thunderid:8090", clientId: "", existingSecret: "", clientSecret: ""}
   stripe: {existingSecret: ""}
   encryption: {existingSecret: ""}
   resources:
@@ -115,7 +115,7 @@ thunderid:
   configuration:
     server:
       httpOnly: true
-      publicUrl: https://thunder.cxt2.xyz
+      publicUrl: https://thunderid.cxt2.xyz
     database:
       config:
         type: postgres

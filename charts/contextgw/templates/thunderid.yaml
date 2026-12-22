@@ -1,0 +1,77 @@
+# ThunderID's own chart names its Service thunderid-service. This is the one the rest of the stack uses, and the name an ingress points at.
+apiVersion: v1
+kind: Service
+metadata:
+  name: thunderid
+  labels: {app.kubernetes.io/name: thunderid-entry, app.kubernetes.io/instance: {{ .Release.Name }}}
+spec:
+  type: ClusterIP
+  selector: {app.kubernetes.io/name: thunderid, app.kubernetes.io/instance: {{ .Release.Name }}}
+  ports:
+    - {name: http, port: {{ .Values.thunderid.service.port | default 8090 }}, targetPort: {{ .Values.thunderid.deployment.container.port | default 8090 }}}
+---
+# ThunderID with PostgreSQL expects its tables to exist; its chart does not make them. These are ThunderID's own scripts for v2.0.0-m3
+# (backend/dbscripts, Apache-2.0), applied once, before its setup job.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: thunderid-schema
+  annotations:
+    helm.sh/hook: pre-install
+    helm.sh/hook-weight: "-38"
+    helm.sh/hook-delete-policy: before-hook-creation
+data:
+  {{- range $name := list "configdb" "entitydb" "runtime_persistent" "runtime_transient" }}
+  {{ $name }}.sql: |
+{{ $.Files.Get (printf "files/thunderid/%s.sql" $name) | indent 4 }}
+  {{- end }}
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: thunderid-schema
+  annotations:
+    helm.sh/hook: pre-install
+    helm.sh/hook-weight: "-30"
+    helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded
+spec:
+  backoffLimit: 3
+  activeDeadlineSeconds: 600
+  ttlSecondsAfterFinished: 300
+  template:
+    spec:
+      restartPolicy: OnFailure
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 999
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: schema
+          image: "{{ .Values.postgres.image.repository }}:{{ .Values.postgres.image.tag }}"
+          env:
+            - {name: PGHOST, value: postgres}
+            - {name: PGUSER, value: thunder}
+            - name: PGPASSWORD
+              valueFrom: {secretKeyRef: {name: {{ .Values.postgres.auth.existingSecret }}, key: thunder-password}}
+          command:
+            - sh
+            - -c
+            - |
+              set -eu
+              # a database that has its tables is left alone, so a retry or a reinstall onto the same data is safe
+              apply() {
+                db=$1; marker=$2
+                have=$(psql -d "$db" -tAc "select to_regclass('public.\"$marker\"') is not null")
+                if [ "$have" = t ]; then echo "$db: schema is there"; else echo "$db: creating the schema"; psql -d "$db" -v ON_ERROR_STOP=1 -1 -f "/schema/$db.sql"; fi
+              }
+              apply configdb ROLE_ASSIGNMENT
+              apply entitydb ENTITY
+              apply runtime_persistent SESSION
+              apply runtime_transient RUNTIME_STORE
+          securityContext: {allowPrivilegeEscalation: false, capabilities: {drop: [ALL]}}
+          resources: {requests: {cpu: 10m, memory: 32Mi}}
+          volumeMounts: [{name: schema, mountPath: /schema}]
+      volumes:
+        - name: schema
+          configMap: {name: thunderid-schema}

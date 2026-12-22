@@ -38,7 +38,7 @@ wait_for() { # name, seconds, command
 
 section "What was deployed"
 check "namespace $NS exists" "kubectl get ns $NS"
-for svc in contextgw contextgw-cp thunderid-service postgres valkey; do
+for svc in contextgw contextgw-cp thunderid postgres valkey; do
   check "service $svc is a ClusterIP" "[ \"\$(kubectl -n $NS get svc $svc -o jsonpath='{.spec.type}')\" = ClusterIP ]"
 done
 check "no service is exposed outside the cluster" "[ -z \"\$(kubectl -n $NS get svc -o json | jq -r '.items[]|select(.spec.type!=\"ClusterIP\")|.metadata.name')\" ]"
@@ -53,7 +53,7 @@ check "no pod restarted" "kubectl -n $NS get pods -o json | jq -e '[.items[].sta
 section "The services answer"
 forward contextgw-cp $CP 8200
 forward contextgw $GW 8080
-forward thunderid-service $TH 8090
+forward thunderid $TH 8090
 wait_for forwards 30 "curl -fsS http://127.0.0.1:$CP/healthz"
 check "the control plane is healthy" "[ \"\$(call GET http://127.0.0.1:$CP/healthz)\" = 200 ]"
 check "the gateway is ready" "[ \"\$(call GET http://127.0.0.1:$GW/cx/v1/health/ready)\" = 200 ]"

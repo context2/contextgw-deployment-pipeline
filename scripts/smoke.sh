@@ -12,4 +12,4 @@ probe() { # service port path
 }
 probe contextgw 8080 /cx/v1/health/ready
 probe contextgw-cp 8200 /healthz
-probe thunderid-service 8090 /health/readiness
+probe thunderid 8090 /health/readiness
