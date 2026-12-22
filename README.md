@@ -23,8 +23,10 @@ Everything runs in the `saas` namespace as **ClusterIP** services. The chart mak
 | `contextgw` | The gateway, with the customers' console | `contextgw:8080` | `console.cxt2.xyz` |
 | `contextgw-cp` | The control plane | `contextgw-cp:8200` | `control.cxt2.xyz` |
 | `thunderid` | ThunderID, from its own published chart | `thunderid:8090` | `thunderid.cxt2.xyz` |
+| `openobserve` | Where the gateway's traces, audit events and metrics go | `openobserve:5080` | `obs.cxt2.xyz` |
 
-`postgres` (pgvector, one database per service) and `valkey` (one shared cache for the gateway's replicas) sit underneath. ThunderID
+OpenObserve is optional (`openobserve.enabled`). Its root sign-in is made on the first install and kept in `contextgw-openobserve`, and the gateway's
+collector sends to it. `postgres` (pgvector, one database per service) and `valkey` (one shared cache for the gateway's replicas) sit underneath. ThunderID
 speaks plain HTTP inside the cluster, so end TLS at your ingress.
 
 The secrets are made on the first install and kept: `contextgw-db` and `contextgw-control`. The install prints how to read them, and
@@ -32,8 +34,8 @@ ThunderID's first admin password.
 
 ## Storage
 
-The chart makes the `local-storage` StorageClass and four PersistentVolumes on one node (`storage.node`, under `storage.basePath`):
-PostgreSQL, the gateway's data, and the two small volumes ThunderID keeps its keys and secrets on. A hook Job makes the directories
+The chart makes the `local-storage` StorageClass and five PersistentVolumes on one node (`storage.node`, under `storage.basePath`):
+PostgreSQL, the gateway's data, OpenObserve's data, and the two small volumes ThunderID keeps its keys and secrets on. A hook Job makes the directories
 with the owners each service runs as. A local volume belongs to one node, so what keeps data runs there; for more nodes, give the data
 services a replicated store.
 
@@ -56,8 +58,8 @@ as one document in PostgreSQL, so it runs as one replica, and PostgreSQL is the 
 | `release` | a tag `vX.Y.Z` | runs `e2e`, publishes the images to `ghcr.io/context2/saas/*` and the chart to `oci://ghcr.io/context2/charts`, and makes the GitHub release |
 | `deploy` | by hand | installs or upgrades a released chart with `--atomic`, then runs `scripts/smoke.sh` |
 
-`e2e` checks that every service is a ClusterIP with no ingress, that the four local volumes are bound, that every container has a CPU and
-memory request, that the three services answer, that the control plane registers the gateway, makes a tenant, pushes a plan and a model
+`e2e` checks that every service is a ClusterIP with no ingress, that the five local volumes are bound, that every container has a CPU and
+memory request, that the services answer, OpenObserve receives the gateway's telemetry, that the control plane registers the gateway, makes a tenant, pushes a plan and a model
 rollout and mints a token, that the token reaches only its own organization and nothing a customer can read names a model or a provider,
 that the control plane and PostgreSQL restart without losing the tenant, and that the gateway scales to two replicas and upgrades cleanly.
 

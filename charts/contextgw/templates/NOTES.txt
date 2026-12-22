@@ -1,8 +1,12 @@
-The SaaS stack is in the "{{ .Release.Namespace }}" namespace, as three ClusterIP services:
+The SaaS stack is in the "{{ .Release.Namespace }}" namespace, as ClusterIP services:
 
   contextgw      http://contextgw.{{ .Release.Namespace }}:8080        -> {{ .Values.domains.console }}
   contextgw-cp   http://contextgw-cp.{{ .Release.Namespace }}:8200     -> {{ .Values.domains.control }}
   thunderid      http://thunderid.{{ .Release.Namespace }}:8090      -> {{ .Values.domains.thunderid }}
+
+{{- if .Values.openobserve.enabled }}
+  openobserve    http://openobserve.{{ .Release.Namespace }}:5080      -> {{ .Values.domains.obs }}
+{{- end }}
 
 Point your ingresses at them. PostgreSQL (postgres) and Valkey (valkey) are ClusterIP services too.
 

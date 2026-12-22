@@ -1,6 +1,10 @@
 # The test install: images built from source and loaded into kind, sign-in off, keyword search only so the models are not downloaded
 storage:
   node: saas-control-plane
+openobserve:
+  resources:
+    requests: {cpu: 50m, memory: 256Mi}
+    limits: {cpu: "1", memory: 1Gi}
 bootstrap:
   registerGateway: true
   gatewayId: eu-1

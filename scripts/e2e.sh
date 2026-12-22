@@ -6,7 +6,7 @@ set -uo pipefail
 
 NS=${1:-saas}
 RELEASE=${2:-contextgw}
-CP=18200 GW=18080 TH=18090
+CP=18200 GW=18080 TH=18090 OO=18081
 pass=0 fail=0 pids=()
 body=$(mktemp)
 
@@ -38,14 +38,14 @@ wait_for() { # name, seconds, command
 
 section "What was deployed"
 check "namespace $NS exists" "kubectl get ns $NS"
-for svc in contextgw contextgw-cp thunderid postgres valkey; do
+for svc in contextgw contextgw-cp thunderid postgres valkey openobserve; do
   check "service $svc is a ClusterIP" "[ \"\$(kubectl -n $NS get svc $svc -o jsonpath='{.spec.type}')\" = ClusterIP ]"
 done
 check "no service is exposed outside the cluster" "[ -z \"\$(kubectl -n $NS get svc -o json | jq -r '.items[]|select(.spec.type!=\"ClusterIP\")|.metadata.name')\" ]"
 check "the chart made no ingress" "[ -z \"\$(kubectl -n $NS get ingress -o name 2>/dev/null)\" ]"
 check "the storage class local-storage exists" "kubectl get storageclass local-storage"
-check "four local volumes are bound" "[ \"\$(kubectl get pv -o json | jq '[.items[]|select(.spec.storageClassName==\"local-storage\" and .status.phase==\"Bound\")]|length')\" -ge 4 ]"
-check "the volumes are bound to this namespace's claims" "kubectl -n $NS get pvc -o json | jq -e '[.items[]|select(.spec.storageClassName==\"local-storage\" and .status.phase==\"Bound\")]|length >= 4'"
+check "five local volumes are bound" "[ \"\$(kubectl get pv -o json | jq '[.items[]|select(.spec.storageClassName==\"local-storage\" and .status.phase==\"Bound\")]|length')\" -ge 5 ]"
+check "the volumes are bound to this namespace's claims" "kubectl -n $NS get pvc -o json | jq -e '[.items[]|select(.spec.storageClassName==\"local-storage\" and .status.phase==\"Bound\")]|length >= 5'"
 check "every container asks for a CPU and memory request" "kubectl -n $NS get pods -o json | jq -e '[.items[].spec.containers[]|select((.resources.requests.cpu//\"\")==\"\" or (.resources.requests.memory//\"\")==\"\")]|length==0'"
 check "every pod is ready" "kubectl -n $NS get pods -o json | jq -e '[.items[]|select(.status.phase==\"Running\")|select([.status.conditions[]|select(.type==\"Ready\" and .status!=\"True\")]|length>0)]|length==0'"
 check "no pod restarted" "kubectl -n $NS get pods -o json | jq -e '[.items[].status.containerStatuses[]?.restartCount]|add//0 < 3'"
@@ -54,6 +54,7 @@ section "The services answer"
 forward contextgw-cp $CP 8200
 forward contextgw $GW 8080
 forward thunderid $TH 8090
+forward openobserve $OO 5080
 wait_for forwards 30 "curl -fsS http://127.0.0.1:$CP/healthz"
 check "the control plane is healthy" "[ \"\$(call GET http://127.0.0.1:$CP/healthz)\" = 200 ]"
 check "the gateway is ready" "[ \"\$(call GET http://127.0.0.1:$GW/cx/v1/health/ready)\" = 200 ]"
@@ -61,6 +62,8 @@ check "ThunderID is ready" "[ \"\$(call GET http://127.0.0.1:$TH/health/readines
 check "ThunderID serves its OpenID configuration" "[ \"\$(call GET http://127.0.0.1:$TH/.well-known/openid-configuration)\" = 200 ] && jq -e .token_endpoint $body"
 check "the gateway refuses a control call with no token" "[ \"\$(call GET http://127.0.0.1:$GW/cx/v1/control/manifest)\" = 401 ]"
 check "the console is served" "[ \"\$(call GET http://127.0.0.1:$CP/)\" = 200 ]"
+
+check "OpenObserve is up" "wait_for oo 120 \"[ \\\"\\\$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:$OO/healthz)\\\" = 200 ]\""
 
 section "The control plane manages the gateway"
 check "the bootstrap registered the gateway and it is connected" \
@@ -89,6 +92,12 @@ check "the plan limit set in the control plane arrived" "[ \"\$(json .organizati
 check "capabilities name no model or provider" "! grep -qiE 'jev|typesafe|bge|minilm|embedder|reranker|ms-marco' $body"
 status=$(call GET "http://127.0.0.1:$GW/cx/v1/admin/console/orgs" "${auth[@]}")
 check "the organizations page names no model" "! grep -qiE 'jev|typesafe|bge|minilm|embedder|reranker|ms-marco|\"models\"' $body"
+
+section "The gateway's telemetry reaches OpenObserve"
+OO_BASIC=$(k get secret contextgw-openobserve -o jsonpath='{.data.OPENOBSERVE_BASIC}' | base64 -d)
+check "the gateway sends to OpenObserve" "[ \"\$(k get deploy contextgw -o jsonpath='{.spec.template.spec.containers[0].env[?(@.name==\"OTLP_ENDPOINT\")].value}')\" = http://openobserve:5080/api/default ]"
+check "a stream of the gateway's telemetry appears in OpenObserve" \
+  "wait_for streams 240 \"curl -fsS -u '$OO_BASIC' 'http://127.0.0.1:$OO/api/default/streams?type=traces' | jq -e '.list|length>0'\""
 
 section "Data survives a restart"
 k delete pod -l app.kubernetes.io/name=contextgw-cp --wait=true >/dev/null 2>&1

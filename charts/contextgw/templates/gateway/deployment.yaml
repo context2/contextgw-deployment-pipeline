@@ -48,6 +48,11 @@ spec:
             - name: CONTROL_PLANE_SECRET
               valueFrom: {secretKeyRef: {name: {{ include "contextgw.controlSecret" . }}, key: {{ .Values.gateway.control.secretKey }}}}
             {{- end }}
+            {{- if $.Values.openobserve.enabled }}
+            - {name: OTLP_ENDPOINT, value: "http://openobserve:5080/api/default"}
+            - name: OPENOBSERVE_BASIC
+              valueFrom: {secretKeyRef: {name: contextgw-openobserve, key: OPENOBSERVE_BASIC}}
+            {{- end }}
             {{- if .Values.gateway.valkey.url }}
             - {name: VALKEY_URL, value: {{ .Values.gateway.valkey.url | quote }}}
             {{- end }}
@@ -75,6 +80,9 @@ spec:
           volumeMounts:
             - {name: data, mountPath: /data}
             - {name: tmp, mountPath: /tmp}
+            {{- if $.Values.openobserve.enabled }}
+            - {name: otel, mountPath: /etc/contextgw/otel/collector.yaml, subPath: collector.yaml, readOnly: true}
+            {{- end }}
       volumes:
         - name: data
           {{- if .Values.gateway.persistence.enabled }}
@@ -85,6 +93,10 @@ spec:
           {{- end }}
         - name: tmp
           emptyDir: {}
+        {{- if $.Values.openobserve.enabled }}
+        - name: otel
+          configMap: {name: contextgw-otel}
+        {{- end }}
       {{- with .Values.gateway.nodeSelector }}
       nodeSelector: {{- toYaml . | nindent 8 }}
       {{- end }}

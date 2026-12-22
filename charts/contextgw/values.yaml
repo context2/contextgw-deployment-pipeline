@@ -1,6 +1,7 @@
-# The public names the ingresses (managed outside this chart) route to the three ClusterIP services
+# The public names the ingresses (managed outside this chart) route to the ClusterIP services
 domains:
   thunderid: thunderid.cxt2.xyz
+  obs: obs.cxt2.xyz
   console: console.cxt2.xyz
   control: control.cxt2.xyz
 
@@ -13,6 +14,7 @@ storage:
   basePath: /var/lib/contextgw
   postgres: {size: 20Gi}
   gateway: {size: 10Gi}
+  openobserve: {size: 20Gi}
   thunder: {size: 16Mi}       # each of the two small volumes ThunderID keeps its keys and secrets on
   prepare: true               # make the directories first; turn off when they already exist
 
@@ -73,6 +75,18 @@ controlPlane:
   nodeSelector: {}
   tolerations: []
   affinity: {}
+
+# OpenObserve: where the gateway's traces, audit events and metrics go. It is also a ClusterIP; point an ingress at it to read them.
+openobserve:
+  enabled: true
+  image: {repository: openobserve/openobserve, tag: v1.2.0, pullPolicy: IfNotPresent}
+  email: root@contextgw.local     # the root sign-in; its password is made once and kept in the Secret contextgw-openobserve
+  persistence: {storageClass: local-storage, size: 20Gi}
+  resources:
+    requests: {cpu: 100m, memory: 384Mi}
+    limits: {cpu: "2", memory: 2Gi}
+  nodeSelector: {}
+  tolerations: []
 
 # PostgreSQL with pgvector: one database per service
 postgres:

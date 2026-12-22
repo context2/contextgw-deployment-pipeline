@@ -16,9 +16,11 @@ reclaimPolicy: Retain
 {{- $volumes := list
   (dict "name" "postgres" "path" "postgres" "size" $s.postgres.size "claim" "data-postgres-0")
   (dict "name" "gateway" "path" "gateway" "size" $s.gateway.size "claim" "contextgw-data")
+  (dict "name" "openobserve" "path" "openobserve" "size" $s.openobserve.size "claim" "data-openobserve-0")
   (dict "name" "thunder-certs" "path" "thunder/certs" "size" $s.thunder.size "claim" "thunderid-certs-pvc")
   (dict "name" "thunder-secrets" "path" "thunder/secrets" "size" $s.thunder.size "claim" "thunderid-secrets-pvc") }}
 {{- range $v := $volumes }}
+{{- if or (ne $v.name "openobserve") $.Values.openobserve.enabled }}
 ---
 apiVersion: v1
 kind: PersistentVolume
@@ -40,6 +42,7 @@ spec:
       nodeSelectorTerms:
         - matchExpressions:
             - {key: kubernetes.io/hostname, operator: In, values: [{{ required "storage.node is the name of the node that holds the data" $s.node | quote }}]}
+{{- end }}
 {{- end }}
 {{- if $s.prepare }}
 ---
@@ -68,9 +71,9 @@ spec:
             - -c
             - |
               set -e
-              mkdir -p /host/postgres /host/gateway /host/thunder/certs /host/thunder/secrets
+              mkdir -p /host/postgres /host/gateway /host/openobserve /host/thunder/certs /host/thunder/secrets
               chown 999:999 /host/postgres
-              chown 10001:10001 /host/gateway /host/thunder/certs /host/thunder/secrets
+              chown 10001:10001 /host/gateway /host/openobserve /host/thunder/certs /host/thunder/secrets
               chmod 700 /host/postgres
           securityContext: {runAsUser: 0, allowPrivilegeEscalation: false, capabilities: {drop: [ALL], add: [CHOWN, DAC_OVERRIDE, FOWNER]}}
           resources: {requests: {cpu: 10m, memory: 8Mi}}
