@@ -1,0 +1,132 @@
+{{- if .Values.controlPlane.enabled }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "cp.fullname" . }}
+  labels: {{- include "cp.labels" . | nindent 4 }}
+spec:
+  replicas: {{ .Values.controlPlane.replicaCount }}
+  # The state is one document, so the old pod stops before the new one starts
+  strategy: {type: Recreate}
+  selector:
+    matchLabels: {{- include "cp.selector" . | nindent 6 }}
+  template:
+    metadata:
+      labels: {{- include "cp.labels" . | nindent 8 }}
+      {{- with .Values.controlPlane.podAnnotations }}
+      annotations: {{- toYaml . | nindent 8 }}
+      {{- end }}
+    spec:
+      serviceAccountName: {{ include "cp.fullname" . }}
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      {{- with .Values.controlPlane.imagePullSecrets }}
+      imagePullSecrets: {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: cp
+          image: "{{ .Values.controlPlane.image.repository }}:{{ default .Chart.AppVersion .Values.controlPlane.image.tag }}"
+          imagePullPolicy: {{ .Values.controlPlane.image.pullPolicy }}
+          ports:
+            - {name: http, containerPort: 8200}
+          env:
+            - {name: CP_HOST, value: "0.0.0.0"}
+            - {name: CP_PORT, value: "8200"}
+            - {name: CP_ISSUER, value: {{ .Values.controlPlane.issuer | quote }}}
+            - {name: CP_BASE_URL, value: {{ required "controlPlane.baseUrl is the address of the console" .Values.controlPlane.baseUrl | quote }}}
+            - {name: CP_POLL_SECONDS, value: {{ .Values.controlPlane.pollSeconds | quote }}}
+            - name: CP_DSN
+              valueFrom: {secretKeyRef: {name: {{ include "cp.dbSecret" . }}, key: {{ .Values.gateway.database.key }}}}
+            {{- if .Values.controlPlane.auth.disabled }}
+            - {name: CP_AUTH, value: "off"}
+            {{- else }}
+            - {name: CP_OIDC_ISSUER, value: {{ required "auth.issuer is needed when sign-in is on" .Values.controlPlane.auth.issuer | quote }}}
+            - {name: CP_OIDC_CLIENT_ID, value: {{ required "auth.clientId is needed when sign-in is on" .Values.controlPlane.auth.clientId | quote }}}
+            {{- if .Values.controlPlane.auth.firstAdmin }}
+            - {name: CP_FIRST_ADMIN, value: "true"}
+            {{- end }}
+            - {name: CP_ADMIN_GROUP, value: {{ .Values.controlPlane.auth.adminGroup | quote }}}
+            - {name: CP_VIEWER_GROUP, value: {{ .Values.controlPlane.auth.viewerGroup | quote }}}
+            - name: CP_OIDC_CLIENT_SECRET
+              valueFrom: {secretKeyRef: {name: {{ include "cp.authSecret" . }}, key: CP_OIDC_CLIENT_SECRET}}
+            - name: CP_SESSION_SECRET
+              valueFrom: {secretKeyRef: {name: {{ include "cp.authSecret" . }}, key: CP_SESSION_SECRET}}
+            {{- end }}
+            {{- if .Values.controlPlane.signupGateway }}
+            - {name: CP_SIGNUP_GATEWAY, value: {{ .Values.controlPlane.signupGateway | quote }}}
+            {{- end }}
+            {{- if .Values.controlPlane.idp.url }}
+            - {name: CP_IDP_URL, value: {{ .Values.controlPlane.idp.url | quote }}}
+            {{- if .Values.controlPlane.idp.resource }}
+            - {name: CP_IDP_RESOURCE, value: {{ .Values.controlPlane.idp.resource | quote }}}
+            {{- end }}
+            - {name: CP_IDP_CLIENT_ID, value: {{ .Values.controlPlane.idp.clientId | quote }}}
+            - name: CP_IDP_CLIENT_SECRET
+              valueFrom: {secretKeyRef: {name: {{ include "cp.idpSecret" . }}, key: CP_IDP_CLIENT_SECRET}}
+            {{- end }}
+            {{- with .Values.controlPlane.mail }}
+            {{- if .existingSecret }}
+            - {name: CP_SMTP_HOST, value: {{ .host | quote }}}
+            - {name: CP_SMTP_PORT, value: {{ .port | quote }}}
+            - {name: CP_SMTP_SECURITY, value: {{ .security | quote }}}
+            - {name: CP_MAIL_FROM, value: {{ .from | quote }}}
+            - {name: CP_MAIL_TRANSPORT, value: {{ .transport | quote }}}
+            - {name: CP_CONSOLE_URL, value: {{ .consoleUrl | quote }}}
+            - {name: CP_SUPPORT_EMAIL, value: {{ .supportEmail | quote }}}
+            {{- if .replyTo }}
+            - {name: CP_MAIL_REPLY_TO, value: {{ .replyTo | quote }}}
+            {{- end }}
+            - name: CP_SMTP_USER
+              valueFrom: {secretKeyRef: {name: {{ .existingSecret }}, key: CP_SMTP_USER}}
+            - name: CP_SMTP_PASSWORD
+              valueFrom: {secretKeyRef: {name: {{ .existingSecret }}, key: CP_SMTP_PASSWORD}}
+            - name: CP_SENDPULSE_ID
+              valueFrom: {secretKeyRef: {name: {{ .existingSecret }}, key: CP_SENDPULSE_ID, optional: true}}
+            - name: CP_SENDPULSE_SECRET
+              valueFrom: {secretKeyRef: {name: {{ .existingSecret }}, key: CP_SENDPULSE_SECRET, optional: true}}
+            {{- end }}
+            {{- end }}
+            {{- if .Values.controlPlane.stripe.existingSecret }}
+            - name: CP_STRIPE_KEY
+              valueFrom: {secretKeyRef: {name: {{ .Values.controlPlane.stripe.existingSecret }}, key: CP_STRIPE_KEY}}
+            {{- end }}
+            {{- if .Values.controlPlane.encryption.existingSecret }}
+            - name: CP_SECRET_KEY
+              valueFrom: {secretKeyRef: {name: {{ .Values.controlPlane.encryption.existingSecret }}, key: CP_SECRET_KEY}}
+            {{- end }}
+            {{- with .Values.controlPlane.extraEnv }}{{ toYaml . | nindent 12 }}{{- end }}
+          startupProbe:
+            httpGet: {path: /healthz, port: http}
+            periodSeconds: 2
+            failureThreshold: 60
+          readinessProbe:
+            httpGet: {path: /healthz, port: http}
+            periodSeconds: 10
+          livenessProbe:
+            httpGet: {path: /healthz, port: http}
+            periodSeconds: 20
+            failureThreshold: 3
+          resources: {{- toYaml .Values.controlPlane.resources | nindent 12 }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          volumeMounts:
+            - {name: tmp, mountPath: /tmp}
+      volumes:
+        - {name: tmp, emptyDir: {}}
+      {{- with .Values.controlPlane.nodeSelector }}
+      nodeSelector: {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.controlPlane.tolerations }}
+      tolerations: {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.controlPlane.affinity }}
+      affinity: {{- toYaml . | nindent 8 }}
+      {{- end }}
+{{- end }}

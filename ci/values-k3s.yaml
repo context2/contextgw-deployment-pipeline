@@ -1,0 +1,28 @@
+# The fresh-cluster test: images built from source and imported into K3s, sign-in off, mail to a catcher, no model downloads.
+# The chart's own defaults (local-path storage, Ingress on Traefik, certificates from cert-manager) are what is being tested.
+bootstrap:
+  registerGateway: true
+  gatewayId: eu-1
+  gatewayName: Test gateway
+  region: ci
+gateway:
+  image: {repository: contextgw, tag: e2e, pullPolicy: Never}
+  config:
+    pipeline: {embedder: null, reranker: null, sync_interval: 0}
+  resources:
+    requests: {cpu: 100m, memory: 512Mi}
+    limits: {cpu: "2", memory: 2Gi}
+controlPlane:
+  image: {repository: contextgw-cp, tag: e2e, pullPolicy: Never}
+  auth: {disabled: true}
+  signupGateway: eu-1
+  idp: {url: ""}
+  mail:
+    existingSecret: ci-mail
+    host: mailpit
+    port: 1025
+    security: none
+openobserve:
+  resources:
+    requests: {cpu: 50m, memory: 256Mi}
+    limits: {cpu: "1", memory: 1Gi}

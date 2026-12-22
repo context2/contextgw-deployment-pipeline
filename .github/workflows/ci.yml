@@ -1,0 +1,48 @@
+name: ci
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: azure/setup-helm@v4
+        with: {version: v3.17.1}
+      - name: Install kubeconform and shellcheck
+        run: |
+          curl -fsSL https://github.com/yannh/kubeconform/releases/download/v0.6.7/kubeconform-linux-amd64.tar.gz | sudo tar -xz -C /usr/local/bin kubeconform
+          sudo apt-get update -qq && sudo apt-get install -y -qq shellcheck
+      - run: helm dependency build charts/contextgw
+      - name: helm lint
+        run: |
+          helm lint charts/contextgw --set controlPlane.auth.disabled=true
+          helm lint charts/contextgw --set controlPlane.enabled=false
+          helm lint charts/contextgw -f ci/values-e2e.yaml
+          helm lint charts/contextgw -f ci/values-k3s.yaml
+      - name: Rendered manifests are valid Kubernetes
+        run: |
+          for values in "--set controlPlane.auth.disabled=true" "--set controlPlane.enabled=false" "-f ci/values-e2e.yaml" "-f ci/values-k3s.yaml"; do
+            helm template contextgw charts/contextgw -n saas $values \
+              | kubeconform -strict -ignore-missing-schemas -summary -kubernetes-version 1.31.0
+          done
+      - name: Every service is a ClusterIP, and the defaults make an Ingress for each public name
+        run: |
+          out=$(helm template contextgw charts/contextgw -n saas --set controlPlane.auth.disabled=true)
+          ! echo "$out" | grep -E 'type: (NodePort|LoadBalancer)'
+          [ "$(echo "$out" | grep -c '^kind: Ingress$')" = 4 ]
+          echo "$out" | grep -q 'cert-manager.io/cluster-issuer: letsencrypt'
+          echo "$out" | grep -q 'ingressClassName: traefik'
+          ! echo "$out" | grep -E '^kind: (PersistentVolume|StorageClass)$'   # local-path makes the volumes
+          kube=$(helm template contextgw charts/contextgw -n saas -f ci/values-e2e.yaml)
+          ! echo "$kube" | grep -E '^kind: (Ingress|HTTPRoute|Gateway)$'
+      - name: Without a sign-in the control plane is not installed
+        run: |
+          out=$(helm template contextgw charts/contextgw -n saas --set controlPlane.enabled=false)
+          ! echo "$out" | grep -E 'name: contextgw-cp$'
+          [ "$(echo "$out" | grep -c '^kind: Ingress$')" = 3 ]
+      - name: Shell scripts
+        run: shellcheck -S warning scripts/*.sh

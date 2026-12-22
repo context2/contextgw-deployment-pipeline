@@ -1,0 +1,44 @@
+{{- if .Values.openobserve.enabled }}
+# The collector inside the gateway's pod: forwards traces, audit events and metrics to OpenObserve with its sign-in
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: contextgw-otel
+  labels: {{- include "contextgw.labels" . | nindent 4 }}
+data:
+  collector.yaml: |
+    receivers:
+      otlp:
+        protocols:
+          http:
+            endpoint: 127.0.0.1:4318
+    processors:
+      memory_limiter:
+        check_interval: 1s
+        limit_mib: 200
+      batch: {}
+    exporters:
+      otlphttp:
+        endpoint: ${env:OTLP_ENDPOINT}
+        headers:
+          Authorization: Basic ${env:OPENOBSERVE_BASIC}
+    service:
+      telemetry:
+        logs:
+          level: warn
+        metrics:
+          level: none
+      pipelines:
+        traces:
+          receivers: [otlp]
+          processors: [memory_limiter, batch]
+          exporters: [otlphttp]
+        logs:
+          receivers: [otlp]
+          processors: [memory_limiter, batch]
+          exporters: [otlphttp]
+        metrics:
+          receivers: [otlp]
+          processors: [memory_limiter, batch]
+          exporters: [otlphttp]
+{{- end }}

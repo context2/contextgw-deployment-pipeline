@@ -1,0 +1,120 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "contextgw.fullname" . }}
+  labels: {{- include "contextgw.labels" . | nindent 4 }}
+spec:
+  {{- if not .Values.gateway.autoscaling.enabled }}
+  replicas: {{ .Values.gateway.replicaCount }}
+  {{- end }}
+  strategy:
+    type: RollingUpdate
+    rollingUpdate: {maxSurge: 1, maxUnavailable: 0}
+  selector:
+    matchLabels: {{- include "contextgw.selector" . | nindent 6 }}
+  template:
+    metadata:
+      labels: {{- include "contextgw.labels" . | nindent 8 }}
+      annotations:
+        checksum/values: {{ include "contextgw.values" . | sha256sum }}
+        {{- with .Values.gateway.podAnnotations }}{{ toYaml . | nindent 8 }}{{- end }}
+    spec:
+      serviceAccountName: {{ include "contextgw.fullname" . }}
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      {{- with .Values.gateway.imagePullSecrets }}
+      imagePullSecrets: {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        fsGroupChangePolicy: OnRootMismatch
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: contextgw
+          image: "{{ .Values.gateway.image.repository }}:{{ default .Chart.AppVersion .Values.gateway.image.tag }}"
+          imagePullPolicy: {{ .Values.gateway.image.pullPolicy }}
+          ports:
+            - {name: http, containerPort: 8080}
+          {{- with .Values.gateway.extraEnvFrom }}
+          envFrom:
+            {{- range . }}
+            - secretRef: {name: {{ . }}, optional: true}
+            {{- end }}
+          {{- end }}
+          env:
+            - name: DB_DSN
+              valueFrom: {secretKeyRef: {name: {{ include "contextgw.dbSecret" . }}, key: {{ .Values.gateway.database.key }}}}
+            {{- if .Values.gateway.sso.enabled }}
+            - name: SSO_CLIENT_ID
+              valueFrom: {secretKeyRef: {name: contextgw-sso, key: SSO_CLIENT_ID}}
+            - name: SSO_CLIENT_SECRET
+              valueFrom: {secretKeyRef: {name: contextgw-sso, key: SSO_CLIENT_SECRET}}
+            {{- end }}
+            - name: GATEWAY_VALUES
+              valueFrom: {configMapKeyRef: {name: {{ include "contextgw.fullname" . }}-values, key: GATEWAY_VALUES}}
+            {{- if .Values.gateway.control.enabled }}
+            - {name: CONTROL_PLANE_ISSUER, value: {{ required "control.issuer is needed when control.enabled" .Values.gateway.control.issuer | quote }}}
+            - name: CONTROL_PLANE_SECRET
+              valueFrom: {secretKeyRef: {name: {{ include "contextgw.controlSecret" . }}, key: {{ .Values.gateway.control.secretKey }}}}
+            {{- end }}
+            {{- if $.Values.openobserve.enabled }}
+            - {name: OTLP_ENDPOINT, value: "http://openobserve:5080/api/default"}
+            - name: OPENOBSERVE_BASIC
+              valueFrom: {secretKeyRef: {name: contextgw-openobserve, key: OPENOBSERVE_BASIC}}
+            {{- end }}
+            {{- if .Values.gateway.valkey.url }}
+            - {name: VALKEY_URL, value: {{ .Values.gateway.valkey.url | quote }}}
+            {{- end }}
+            {{- with .Values.gateway.extraEnv }}{{ toYaml . | nindent 12 }}{{- end }}
+          # The first start downloads the default models, so allow ten minutes before giving up
+          startupProbe:
+            httpGet: {path: /cx/v1/health/live, port: http}
+            periodSeconds: 5
+            timeoutSeconds: 5
+            failureThreshold: 120
+          readinessProbe:
+            httpGet: {path: /cx/v1/health/ready, port: http}
+            periodSeconds: 10
+            timeoutSeconds: 5
+          livenessProbe:
+            httpGet: {path: /cx/v1/health/live, port: http}
+            periodSeconds: 20
+            timeoutSeconds: 5
+            failureThreshold: 3
+          resources: {{- toYaml .Values.gateway.resources | nindent 12 }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          volumeMounts:
+            - {name: data, mountPath: /data}
+            - {name: tmp, mountPath: /tmp}
+            {{- if $.Values.openobserve.enabled }}
+            - {name: otel, mountPath: /etc/contextgw/otel/collector.yaml, subPath: collector.yaml, readOnly: true}
+            {{- end }}
+      volumes:
+        - name: data
+          {{- if .Values.gateway.persistence.enabled }}
+          persistentVolumeClaim:
+            claimName: {{ default (printf "%s-data" (include "contextgw.fullname" .)) .Values.gateway.persistence.existingClaim }}
+          {{- else }}
+          emptyDir: {}
+          {{- end }}
+        - name: tmp
+          emptyDir: {}
+        {{- if $.Values.openobserve.enabled }}
+        - name: otel
+          configMap: {name: contextgw-otel}
+        {{- end }}
+      {{- with .Values.gateway.nodeSelector }}
+      nodeSelector: {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.gateway.tolerations }}
+      tolerations: {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.gateway.affinity }}
+      affinity: {{- toYaml . | nindent 8 }}
+      {{- end }}

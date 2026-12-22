@@ -1,0 +1,186 @@
+# The public names the ingresses (managed outside this chart) route to the ClusterIP services
+domains:
+  thunderid: thunderid.cxt2.xyz
+  obs: obs.cxt2.xyz
+  console: console.cxt2.xyz
+  control: control.cxt2.xyz
+
+# Where the data lives. The default is a K3s cluster: its local-path provisioner makes the volumes.
+# For a cluster with no provisioner, mode static makes the StorageClass and the volumes on one node (storage.node).
+storage:
+  # dynamic: the cluster's own provisioner makes the volumes; className is its class (K3s: local-path).
+  # static: a StorageClass and a PersistentVolume for each thing that keeps data, on one node.
+  mode: dynamic
+  createClass: true
+  className: local-path
+  node: ""                    # the Kubernetes node name that holds the data
+  basePath: /var/lib/contextgw
+  postgres: {size: 20Gi}
+  gateway: {size: 10Gi}
+  openobserve: {size: 20Gi}
+  thunder: {size: 16Mi}       # each of the two small volumes ThunderID keeps its keys and secrets on
+  prepare: true               # make the directories first; turn off when they already exist
+
+# One Ingress for each public name, with a certificate from cert-manager (scripts/bootstrap-cluster.sh makes the issuer).
+# Set enabled to false on a cluster that manages its own ingresses.
+ingress:
+  enabled: true
+  className: traefik
+  clusterIssuer: letsencrypt
+
+# Made once and kept on upgrade; give your own Secrets to replace them
+secrets:
+  existingDbSecret: ""
+  existingControlSecret: ""
+
+# Registers the gateway with the control plane once, after the install. Only for a control plane with sign-in off (testing).
+bootstrap:
+  registerGateway: false
+  gatewayId: eu-1
+  gatewayName: Local
+  region: local
+
+# The gateway
+gateway:
+  image: {repository: ghcr.io/context2/contextgw, tag: "0.10.0", pullPolicy: IfNotPresent}
+  imagePullSecrets: []
+  replicaCount: 1
+  autoscaling: {enabled: true, minReplicas: 1, maxReplicas: 4, targetCPUUtilizationPercentage: 70}
+  podDisruptionBudget: {enabled: true, maxUnavailable: 1}
+  service: {port: 8080}
+  database: {existingSecret: contextgw-db, key: gateway-dsn, dsn: ""}
+  # People sign in to the console with ThunderID. The chart makes the client (its secret is generated) in ThunderID and sets it here.
+  # A new person waits for an admin's approval, and `cx link` still signs an admin in.
+  sso: {enabled: true, clientId: contextgw-console}
+  control: {enabled: true, issuer: control.cxt2.xyz, existingSecret: contextgw-control, secretKey: CONTROL_PLANE_SECRET, secret: "", consoleHost: console.cxt2.xyz}
+  valkey: {url: "redis://valkey:6379"}
+  # The gateway's own settings for the SaaS; they are merged over the gateway's defaults
+  config:
+    console: {allow_install: true}   # the control plane installs, updates and removes modules through the gateway
+    pipeline: {startup_sync: background}
+  persistence: {enabled: true, existingClaim: "", storageClass: "", size: 10Gi, accessMode: ReadWriteOnce}
+  resources:
+    requests: {cpu: 200m, memory: 768Mi}
+    limits: {cpu: "2", memory: 3Gi}
+  extraEnv: []
+  extraEnvFrom: []   # names of Secrets whose keys become environment variables, e.g. an API key a setting reads with env:NAME
+  podAnnotations: {}
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+
+# The control plane. The deploy turns it off until its sign-in (a ThunderID client) is set, so it is never open without one.
+controlPlane:
+  enabled: true
+  image: {repository: ghcr.io/context2/contextgw-cp, tag: "0.1.2", pullPolicy: IfNotPresent}
+  imagePullSecrets: []
+  replicaCount: 1
+  service: {port: 8200}
+  baseUrl: https://control.cxt2.xyz
+  issuer: control.cxt2.xyz
+  pollSeconds: 60
+  signupGateway: ""
+  # no database setting of its own: it uses gateway.database, so the gateway and the control plane always share one DSN
+  # ThunderID makes the control plane's two clients when it is first set up; their secrets are generated into the Secrets
+  # contextgw-cp-auth and contextgw-cp-idp. The first person to sign in becomes the admin (firstAdmin), unless a group is set up.
+  autoClients: true
+  auth: {disabled: false, issuer: "https://thunderid.cxt2.xyz", clientId: contextgw-control, existingSecret: contextgw-cp-auth, firstAdmin: true, clientSecret: "", sessionSecret: "", adminGroup: cp-admin, viewerGroup: cp-viewer}
+  idp: {url: "http://thunderid:8090", resource: "https://localhost:8090/mcp", clientId: contextgw-control-users, existingSecret: contextgw-cp-idp, clientSecret: ""}
+  stripe: {existingSecret: ""}
+  encryption: {existingSecret: ""}
+  # Mail goes out over SendPulse SMTP. Make a Secret with CP_SMTP_USER and CP_SMTP_PASSWORD (SendPulse, Settings, SMTP) and name it here.
+  # Add CP_SENDPULSE_ID and CP_SENDPULSE_SECRET to it to send through the REST API and to read delivery status.
+  mail:
+    existingSecret: ""
+    host: smtp-pulse.com
+    port: 587
+    security: starttls          # starttls (587, 2525) | ssl (465) | none
+    from: "Context Gateway <no-reply@cxt2.xyz>"   # an address SendPulse has verified
+    replyTo: ""
+    transport: smtp             # smtp | api
+    consoleUrl: https://console.cxt2.xyz
+    supportEmail: support@cxt2.xyz
+  resources:
+    requests: {cpu: 25m, memory: 96Mi}
+    limits: {cpu: 500m, memory: 256Mi}
+  extraEnv: []
+  podAnnotations: {}
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+
+# OpenObserve: where the gateway's traces, audit events and metrics go. It is also a ClusterIP; point an ingress at it to read them.
+openobserve:
+  enabled: true
+  image: {repository: openobserve/openobserve, tag: v1.2.0, pullPolicy: IfNotPresent}
+  email: root@contextgw.local     # the root sign-in; its password is made once and kept in the Secret contextgw-openobserve
+  persistence: {storageClass: "", size: 20Gi}
+  resources:
+    requests: {cpu: 100m, memory: 384Mi}
+    limits: {cpu: "2", memory: 2Gi}
+  nodeSelector: {}
+  tolerations: []
+
+# PostgreSQL with pgvector: one database for the gateway and the control plane (the control plane adds its tables), one set for ThunderID
+postgres:
+  image: {repository: pgvector/pgvector, tag: pg17, pullPolicy: IfNotPresent}
+  auth: {existingSecret: contextgw-db}
+  thunderDatabases: [configdb, runtime_transient, entitydb, runtime_persistent]
+  persistence: {storageClass: "", size: 20Gi}
+  config: {shared_buffers: 128MB, max_connections: "300"}
+  resources:
+    requests: {cpu: 100m, memory: 256Mi}
+    limits: {cpu: "2", memory: 1Gi}
+  nodeSelector: {}
+  tolerations: []
+
+# One small Valkey that every gateway replica shares for rate limits and cached results
+valkey:
+  image: {repository: valkey/valkey, tag: 9.2-alpine, pullPolicy: IfNotPresent}
+  maxmemory: 64mb
+  resources:
+    requests: {cpu: 10m, memory: 32Mi}
+    limits: {cpu: 250m, memory: 96Mi}
+
+# ThunderID, with its own chart. TLS ends at the ingress, so the pod speaks plain HTTP; PostgreSQL holds its four databases.
+thunderid:
+  fullnameOverride: thunderid
+  deployment:
+    replicaCount: 1
+    image: {pullPolicy: IfNotPresent}
+    resources:
+      requests: {cpu: 50m, memory: 64Mi}
+      limits: {cpu: "1", memory: 256Mi}
+  hpa: {enabled: false}
+  pdb: {minAvailable: 0}
+  ingress: {enabled: false}
+  gateway: {enabled: false}
+  httproute: {enabled: false}
+  persistence: {enabled: false}
+  certs: {persistence: {storageClass: local-path, size: 16Mi}}
+  secrets: {persistence: {storageClass: local-path, size: 16Mi}}
+  bootstrap:
+    configMap: {name: thunderid-bootstrap-gateway, files: [20-gateway-console.yaml, 30-control-plane.yaml, 31-control-plane-users.yaml, 32-control-plane-users-role.yaml]}
+  configuration:
+    server:
+      httpOnly: true
+      publicUrl: https://thunderid.cxt2.xyz
+    database:
+      config:
+        type: postgres
+        postgres: &thunderdb
+          hostname: postgres
+          port: "5432"
+          username: thunder
+          passwordRef: {name: contextgw-db, key: thunder-password}
+          sslmode: disable
+          name: configdb
+      runtime_transient:
+        type: postgres
+        postgres: {<<: *thunderdb, name: runtime_transient}
+      entity:
+        type: postgres
+        postgres: {<<: *thunderdb, name: entitydb}
+      runtime_persistent:
+        type: postgres
+        postgres: {<<: *thunderdb, name: runtime_persistent}

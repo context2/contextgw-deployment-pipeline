@@ -1,0 +1,35 @@
+# Helm waits for this Job, so ThunderID's own setup job, which needs the database, starts after PostgreSQL is ready
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: postgres-ready
+  labels: {{- include "pg.labels" . | nindent 4 }}
+  annotations:
+    helm.sh/hook: pre-install
+    helm.sh/hook-weight: "-35"
+    helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded
+spec:
+  backoffLimit: 0
+  activeDeadlineSeconds: 600
+  ttlSecondsAfterFinished: 300
+  template:
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 999
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: wait
+          image: "{{ .Values.postgres.image.repository }}:{{ .Values.postgres.image.tag }}"
+          command:
+            - sh
+            - -c
+            - |
+              until pg_isready -h postgres -p 5432 -U postgres; do sleep 2; done
+              # the first start runs the init script and then restarts the server: wait until it stays up
+              sleep 5
+              until pg_isready -h postgres -p 5432 -U postgres; do sleep 2; done
+          securityContext: {allowPrivilegeEscalation: false, capabilities: {drop: [ALL]}}
+          resources: {requests: {cpu: 10m, memory: 16Mi}}

@@ -1,0 +1,86 @@
+{{- $s := .Values.storage }}
+{{- $ns := .Release.Namespace }}
+{{- if eq $s.mode "static" }}
+{{- if $s.createClass }}
+apiVersion: storage.k8s.io/v1
+kind: StorageClass
+metadata:
+  name: {{ $s.className }}
+  annotations:
+    helm.sh/hook: pre-install
+    helm.sh/hook-weight: "-50"
+    helm.sh/hook-delete-policy: before-hook-creation
+provisioner: kubernetes.io/no-provisioner
+volumeBindingMode: WaitForFirstConsumer
+reclaimPolicy: Retain
+{{- end }}
+{{- $volumes := list
+  (dict "name" "postgres" "path" "postgres" "size" $s.postgres.size "claim" "data-postgres-0")
+  (dict "name" "gateway" "path" "gateway" "size" $s.gateway.size "claim" "contextgw-data")
+  (dict "name" "openobserve" "path" "openobserve" "size" $s.openobserve.size "claim" "data-openobserve-0")
+  (dict "name" "thunder-certs" "path" "thunder/certs" "size" $s.thunder.size "claim" "thunderid-certs-pvc")
+  (dict "name" "thunder-secrets" "path" "thunder/secrets" "size" $s.thunder.size "claim" "thunderid-secrets-pvc") }}
+{{- range $v := $volumes }}
+{{- if or (ne $v.name "openobserve") $.Values.openobserve.enabled }}
+---
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: {{ printf "contextgw-%s-%s" $ns $v.name }}
+  annotations:
+    helm.sh/hook: pre-install
+    helm.sh/hook-weight: "-49"
+    helm.sh/hook-delete-policy: before-hook-creation
+spec:
+  capacity: {storage: {{ $v.size }}}
+  accessModes: [ReadWriteOnce]
+  persistentVolumeReclaimPolicy: Retain
+  storageClassName: {{ $s.className }}
+  claimRef: {namespace: {{ $ns }}, name: {{ $v.claim }}}
+  local: {path: {{ printf "%s/%s" $s.basePath $v.path }}}
+  nodeAffinity:
+    required:
+      nodeSelectorTerms:
+        - matchExpressions:
+            - {key: kubernetes.io/hostname, operator: In, values: [{{ required "storage.node is the name of the node that holds the data" $s.node | quote }}]}
+{{- end }}
+{{- end }}
+{{- if $s.prepare }}
+---
+# Makes the directories the volumes point at, as the owners each service runs as
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: contextgw-prepare-storage
+  annotations:
+    helm.sh/hook: pre-install
+    helm.sh/hook-weight: "-45"
+    helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded
+spec:
+  backoffLimit: 3
+  ttlSecondsAfterFinished: 300
+  template:
+    spec:
+      restartPolicy: OnFailure
+      nodeName: {{ $s.node | quote }}
+      automountServiceAccountToken: false
+      containers:
+        - name: prepare
+          image: busybox:1.37
+          command:
+            - sh
+            - -c
+            - |
+              set -e
+              mkdir -p /host/postgres /host/gateway /host/openobserve /host/thunder/certs /host/thunder/secrets
+              chown 999:999 /host/postgres
+              chown 10001:10001 /host/gateway /host/openobserve /host/thunder/certs /host/thunder/secrets
+              chmod 700 /host/postgres
+          securityContext: {runAsUser: 0, allowPrivilegeEscalation: false, capabilities: {drop: [ALL], add: [CHOWN, DAC_OVERRIDE, FOWNER]}}
+          resources: {requests: {cpu: 10m, memory: 8Mi}}
+          volumeMounts: [{name: host, mountPath: /host}]
+      volumes:
+        - name: host
+          hostPath: {path: {{ $s.basePath | quote }}, type: DirectoryOrCreate}
+{{- end }}
+{{- end }}

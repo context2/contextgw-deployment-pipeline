@@ -1,0 +1,41 @@
+name: release
+# A tag vX.Y.Z: test the sources versions.env pins, publish the chart, and verify the published chart on a fresh K3s cluster.
+# The images are released by their own repositories (contextgw and contextgw-cp); the chart's defaults name them.
+on:
+  push:
+    tags: ["v*"]
+permissions:
+  contents: write
+  packages: write
+jobs:
+  test:
+    uses: ./.github/workflows/e2e.yml
+    permissions:
+      contents: read
+  chart:
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: azure/setup-helm@v4
+        with: {version: v3.17.1}
+      - run: echo "VERSION=${GITHUB_REF_NAME#v}" >> "$GITHUB_ENV"
+      - name: The chart's version is the tag
+        run: test "$(grep '^version:' charts/contextgw/Chart.yaml | awk '{print $2}')" = "$VERSION"
+      - run: helm dependency build charts/contextgw
+      - run: helm package charts/contextgw
+      - name: Publish to GitHub Container Registry
+        run: |
+          echo "${{ secrets.GITHUB_TOKEN }}" | helm registry login ghcr.io -u "${{ github.actor }}" --password-stdin
+          helm push "contextgw-${VERSION}.tgz" oci://ghcr.io/context2/charts
+      - name: GitHub release
+        env: {GH_TOKEN: "${{ github.token }}"}
+        run: gh release create "$GITHUB_REF_NAME" "contextgw-${VERSION}.tgz" --title "$GITHUB_REF_NAME" --generate-notes
+  verify:
+    needs: chart
+    uses: ./.github/workflows/verify-release.yml
+    with:
+      version: ${{ github.ref_name }}
+    permissions:
+      contents: read
+      packages: read
