@@ -96,8 +96,14 @@ check "the organizations page names no model" "! grep -qiE 'jev|typesafe|bge|min
 section "The gateway's telemetry reaches OpenObserve"
 OO_BASIC=$(k get secret contextgw-openobserve -o jsonpath='{.data.OPENOBSERVE_BASIC}' | base64 -d)
 check "the gateway sends to OpenObserve" "[ \"\$(k get deploy contextgw -o jsonpath='{.spec.template.spec.containers[0].env[?(@.name==\"OTLP_ENDPOINT\")].value}')\" = http://openobserve:5080/api/default ]"
-check "a stream of the gateway's telemetry appears in OpenObserve" \
-  "wait_for streams 240 \"curl -fsS -u '$OO_BASIC' 'http://127.0.0.1:$OO/api/default/streams?type=traces' | jq -e '.list|length>0'\""
+if wait_for streams 240 "curl -fsS -u '$OO_BASIC' 'http://127.0.0.1:$OO/api/default/streams?type=traces' | jq -e '.list|length>0'"; then
+  ok "a stream of the gateway's telemetry appears in OpenObserve"
+else
+  bad "a stream of the gateway's telemetry appears in OpenObserve"
+  for kind in logs traces metrics; do printf -- '--- OpenObserve %s streams: ' "$kind"; curl -s -u "$OO_BASIC" "http://127.0.0.1:$OO/api/default/streams?type=$kind" | head -c 400; echo; done
+  echo '--- the gateway pod, telemetry lines'; k logs deploy/contextgw --tail=400 2>&1 | grep -iE 'otel|otlp|collector|telemetry|exporter' | tail -15
+  echo '--- OpenObserve log'; k logs statefulset/openobserve --tail=25 2>&1
+fi
 
 section "Data survives a restart"
 k delete pod -l app.kubernetes.io/name=contextgw-cp --wait=true >/dev/null 2>&1
@@ -130,7 +136,8 @@ if helm status "$RELEASE" -n "$NS" >/dev/null 2>&1; then
     printf '%s\n' "$upgrade" | tail -20
   fi
   check "the gateway is ready after the upgrade" "wait_for up 120 \"kubectl -n $NS rollout status deploy/contextgw --timeout=5s\""
-  pids+=("")
+  pkill -f "port-forward svc/contextgw $GW" || true  # the old pod went away with the rollout, and its forward with it
+  forward contextgw $GW 8080
   check "the tenant's token still works after the upgrade" "wait_for tok 90 \"[ \\\"\\\$(curl -s -o /dev/null -w '%{http_code}' -H 'Authorization: Bearer $TOKEN' http://127.0.0.1:$GW/cx/v1/capabilities)\\\" = 200 ]\""
 fi
 
