@@ -154,7 +154,7 @@ wait_for cp 60 "curl -fsS http://127.0.0.1:$CP/healthz"
 check "the tenant is still there after the control plane restarted" "[ \"\$(call GET http://127.0.0.1:$CP/api/tenants)\" = 200 ] && jq -e '.tenants|map(.tenant_id)|index(\"acme\")!=null' $body"
 k delete pod postgres-0 --wait=true >/dev/null 2>&1
 k rollout status statefulset/postgres --timeout=240s >/dev/null 2>&1
-check "PostgreSQL came back with its data on the local volume" "wait_for pg 120 \"kubectl -n $NS exec postgres-0 -- psql -U postgres -d contextgw -tAc 'select count(*) from cp_state'\""
+check "PostgreSQL came back with its data on the local volume" "wait_for pg 120 \"kubectl -n $NS exec postgres-0 -- psql -U postgres -d contextgw -tAc 'select count(*) from \"CP_STATE\"'\""
 
 section "It scales"
 k patch hpa/contextgw --type merge -p '{"spec":{"minReplicas":2}}' >/dev/null 2>&1
