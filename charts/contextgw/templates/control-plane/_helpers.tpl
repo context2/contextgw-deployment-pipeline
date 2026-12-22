@@ -15,6 +15,6 @@ app.kubernetes.io/name: contextgw-cp
 app.kubernetes.io/instance: {{ .Release.Name }}
 {{- end -}}
 
-{{- define "cp.dbSecret" -}}{{ default (printf "%s-db" (include "cp.fullname" .)) .Values.controlPlane.database.existingSecret }}{{- end -}}
+{{- define "cp.dbSecret" -}}{{ include "contextgw.dbSecret" . }}{{- end -}}
 {{- define "cp.authSecret" -}}{{ default (printf "%s-auth" (include "cp.fullname" .)) .Values.controlPlane.auth.existingSecret }}{{- end -}}
 {{- define "cp.idpSecret" -}}{{ default (printf "%s-idp" (include "cp.fullname" .)) .Values.controlPlane.idp.existingSecret }}{{- end -}}

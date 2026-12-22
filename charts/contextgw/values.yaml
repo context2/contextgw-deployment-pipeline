@@ -77,8 +77,7 @@ controlPlane:
   issuer: control.cxt2.xyz
   pollSeconds: 60
   signupGateway: ""
-  # the gateway's own database: the control plane adds its tables to it
-  database: {existingSecret: contextgw-db, key: gateway-dsn, dsn: ""}
+  # no database setting of its own: it uses gateway.database, so the gateway and the control plane always share one DSN
   auth: {disabled: false, issuer: "https://thunderid.cxt2.xyz", clientId: "", existingSecret: "", clientSecret: "", sessionSecret: "", adminGroup: cp-admin, viewerGroup: cp-viewer}
   idp: {url: "http://thunderid:8090", clientId: "", existingSecret: "", clientSecret: ""}
   stripe: {existingSecret: ""}

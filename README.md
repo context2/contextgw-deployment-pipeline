@@ -61,7 +61,7 @@ The `deploy` workflow does the rest on a K3s cluster you reach with a kubeconfig
 | `TYPESAFE_API_KEY` | Optional: the gateway's intelligence provider |
 | `THUNDER_ADMIN_PASSWORD` | Optional: ThunderID's first admin password (else it is generated) |
 | `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_ACCOUNT_ID` | Optional: Cloudflare R2 for the gateway's data volume. Deploy installs the S3 CSI driver and the storage class `r2` |
-| `DATABASE_DSN` | Optional: your own PostgreSQL (with pgvector) for the gateway and the control plane, e.g. `postgresql://user:pass@host:5432/contextgw`. Without it the chart runs PostgreSQL and makes the DSN itself |
+| `DATABASE_DSN` | The PostgreSQL (with pgvector) the gateway and the control plane share, e.g. `postgresql://user:pass@host:5432/contextgw`. The control plane has no DSN of its own: it always uses the gateway's. A plain `helm install` without it runs PostgreSQL in the cluster and makes the DSN itself |
 | `GHCR_PULL_TOKEN` | Optional: to pull private images |
 
 | Variable | What for |

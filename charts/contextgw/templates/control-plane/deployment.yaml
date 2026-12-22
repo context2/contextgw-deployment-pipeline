@@ -41,7 +41,7 @@ spec:
             - {name: CP_BASE_URL, value: {{ required "controlPlane.baseUrl is the address of the console" .Values.controlPlane.baseUrl | quote }}}
             - {name: CP_POLL_SECONDS, value: {{ .Values.controlPlane.pollSeconds | quote }}}
             - name: CP_DSN
-              valueFrom: {secretKeyRef: {name: {{ include "cp.dbSecret" . }}, key: {{ .Values.controlPlane.database.key }}}}
+              valueFrom: {secretKeyRef: {name: {{ include "cp.dbSecret" . }}, key: {{ .Values.gateway.database.key }}}}
             {{- if .Values.controlPlane.auth.disabled }}
             - {name: CP_AUTH, value: "off"}
             {{- else }}
