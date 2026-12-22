@@ -50,7 +50,7 @@ if THUNDER_PASSWORD=${THUNDER_ADMIN_PASSWORD:-} && password=$THUNDER_PASSWORD se
   thunderid+=$'  setup:\n    admin: {passwordRef: {name: thunderid-admin, key: password}}\n'
 fi
 if [ -n "${R2_ACCESS_KEY_ID:-}" ] && [ -n "${R2_SECRET_ACCESS_KEY:-}" ] && [ -n "${R2_ACCOUNT_ID:-}" ]; then
-  # every volume is a prefix in the bucket: postgres/, gateway/, openobserve/, thunderid-certs/, thunderid-secrets/
+  # every volume is a prefix in the bucket: postgres/, gateway/, openobserve/, thunder/certs/, thunder/secrets/
   storage+="  r2: {enabled: true, bucket: \"${R2_BUCKET:-contextgw}\"}"$'\n'
   gateway+=$'  persistence: {accessMode: ReadWriteMany}\n'
   thunderid+=$'  certs: {persistence: {storageClass: r2-static}}\n  secrets: {persistence: {storageClass: r2-static}}\n'

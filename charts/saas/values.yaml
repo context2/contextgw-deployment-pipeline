@@ -21,7 +21,7 @@ storage:
   thunder: {size: 16Mi}       # each of the two small volumes ThunderID keeps its keys and secrets on
   prepare: true               # make the directories first; turn off when they already exist
   # r2: every volume is a fixed prefix in one bucket, mounted by the S3 CSI driver that scripts/bootstrap-cluster.sh installs.
-  # The prefixes are postgres/, gateway/, openobserve/, thunderid-certs/ and thunderid-secrets/. Set by scripts/deploy-secrets.sh.
+  # The prefixes are postgres/, gateway/, openobserve/, thunder/certs/ and thunder/secrets/. Set by scripts/deploy-secrets.sh.
   r2:
     enabled: false
     bucket: contextgw

@@ -43,7 +43,7 @@ jobs:
       - name: In R2 mode every claim has a volume on its own prefix in the bucket
         run: |
           out=$(helm template contextgw charts/saas -n saas -f ci/values-r2.yaml)
-          for p in postgres gateway openobserve thunderid-certs thunderid-secrets; do echo "$out" | grep -q "volumeHandle: contextgw/$p$"; done
+          for p in postgres gateway openobserve thunder/certs thunder/secrets; do echo "$out" | grep -q "volumeHandle: contextgw/$p$"; done
           [ "$(echo "$out" | grep -c 'driver: ru.yandex.s3.csi')" = 5 ]
           [ "$(echo "$out" | grep -cE 'storageClassName: "?r2-static"?$')" = 10 ]   # five volumes and their five claims
           ! echo "$out" | grep -E 'local-path|hostPath'
