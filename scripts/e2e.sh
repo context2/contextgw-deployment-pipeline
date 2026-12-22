@@ -114,7 +114,7 @@ k patch hpa/contextgw --type merge -p '{"spec":{"minReplicas":1}}' >/dev/null 2>
 section "An upgrade rolls out without losing anything"
 if helm status "$RELEASE" -n "$NS" >/dev/null 2>&1; then
   if upgrade=$(helm upgrade "$RELEASE" "${CHART:-charts/contextgw}" -n "$NS" --reuse-values \
-    --set gateway.podAnnotations.e2e-upgrade="$(date +%s)" --wait --timeout 10m 2>&1); then
+    --set-string gateway.podAnnotations.e2e-upgrade="$(date +%s)" --wait --timeout 10m 2>&1); then
     ok "helm upgrade finished"
   else
     bad "helm upgrade finished"
