@@ -66,6 +66,14 @@ check "the console is served" "[ \"\$(call GET http://127.0.0.1:$CP/)\" = 200 ]"
 
 check "OpenObserve is up" "wait_for oo 120 \"[ \\\"\\\$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:$OO/healthz)\\\" = 200 ]\""
 
+section "ThunderID's own console can sign in"
+RES=https://localhost:8090/mcp
+console_resource() { curl -sS "http://127.0.0.1:$TH/console/config.js" | grep -o "resource[A-Za-z_]*['\"]*: *['\"][^'\"]*" | head -3; }
+console_resource || true
+authorize() { curl -sS -o /dev/null -w '%{redirect_url}' "http://127.0.0.1:$TH/oauth2/authorize?response_type=code&client_id=CONSOLE&redirect_uri=https://thunder.cxt2.xyz/console&scope=openid&code_challenge=x&code_challenge_method=S256&resource=$1"; }
+check "the console's resource indicator is the seeded System resource server" "curl -sS http://127.0.0.1:$TH/console/config.js | grep -q 'localhost:8090/mcp'"
+check "ThunderID takes that resource for the console client" "! authorize $RES | grep -q invalid_target"
+
 section "The gateway console signs in with ThunderID, with a client the chart made"
 SSO_ID=$(kubectl -n saas get secret contextgw-sso -o jsonpath='{.data.SSO_CLIENT_ID}' | base64 -d)
 SSO_SECRET=$(kubectl -n saas get secret contextgw-sso -o jsonpath='{.data.SSO_CLIENT_SECRET}' | base64 -d)
