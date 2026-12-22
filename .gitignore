@@ -1,0 +1,4 @@
+*.tgz
+charts/*/charts/
+charts/*/Chart.lock
+.DS_Store
