@@ -9,7 +9,7 @@ How to put the SaaS on a K3s cluster, from nothing to signed in. The `deploy` wo
 |---|---|---|
 | `contextgw` | `console.cxt2.xyz` | Gateway and console, 1 to 4 replicas |
 | `contextgw-cp` | `control.cxt2.xyz` | Control plane |
-| `thunderid` | `thunderid.cxt2.xyz` | Users and sign-in |
+| `thunderid` | `thunder.cxt2.xyz` | Users and sign-in |
 | `openobserve` | `obs.cxt2.xyz` | Logs, traces, metrics |
 | `postgres`, `valkey` | none | Database and cache, cluster only |
 

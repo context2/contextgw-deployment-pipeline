@@ -1,6 +1,6 @@
 # The public names the ingresses (managed outside this chart) route to the ClusterIP services
 domains:
-  thunderid: thunderid.cxt2.xyz
+  thunderid: thunder.cxt2.xyz
   obs: obs.cxt2.xyz
   console: console.cxt2.xyz
   control: control.cxt2.xyz
@@ -84,7 +84,7 @@ controlPlane:
   # ThunderID makes the control plane's two clients when it is first set up; their secrets are generated into the Secrets
   # contextgw-cp-auth and contextgw-cp-idp. The first person to sign in becomes the admin (firstAdmin), unless a group is set up.
   autoClients: true
-  auth: {disabled: false, issuer: "https://thunderid.cxt2.xyz", clientId: contextgw-control, existingSecret: contextgw-cp-auth, firstAdmin: true, clientSecret: "", sessionSecret: "", adminGroup: cp-admin, viewerGroup: cp-viewer}
+  auth: {disabled: false, issuer: "https://thunder.cxt2.xyz", clientId: contextgw-control, existingSecret: contextgw-cp-auth, firstAdmin: true, clientSecret: "", sessionSecret: "", adminGroup: cp-admin, viewerGroup: cp-viewer}
   idp: {url: "http://thunderid:8090", resource: "https://localhost:8090/mcp", clientId: contextgw-control-users, existingSecret: contextgw-cp-idp, clientSecret: ""}
   stripe: {existingSecret: ""}
   encryption: {existingSecret: ""}
@@ -163,7 +163,7 @@ thunderid:
   configuration:
     server:
       httpOnly: true
-      publicUrl: https://thunderid.cxt2.xyz
+      publicUrl: https://thunder.cxt2.xyz
     database:
       config:
         type: postgres

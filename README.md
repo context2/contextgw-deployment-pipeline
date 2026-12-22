@@ -10,7 +10,7 @@
 
 - `console.cxt2.xyz`: the gateway and its console
 - `control.cxt2.xyz`: the control plane
-- `thunderid.cxt2.xyz`: users and sign-in
+- `thunder.cxt2.xyz`: users and sign-in
 - `obs.cxt2.xyz`: logs, traces and metrics
 - `postgres` and `valkey`, inside the cluster only
 

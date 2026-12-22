@@ -26,7 +26,7 @@ mask "$thunder_pass" "$oo_pass" "$control" "$pg_pass"
 
 export NS thunder_user thunder_pass oo_user oo_pass control pg_pass
 export CONSOLE=${DOMAIN_CONSOLE:-console.cxt2.xyz} CONTROL=${DOMAIN_CONTROL:-control.cxt2.xyz}
-export THUNDER=${DOMAIN_THUNDERID:-thunderid.cxt2.xyz} OBS=${DOMAIN_OBS:-obs.cxt2.xyz}
+export THUNDER=${DOMAIN_THUNDERID:-thunder.cxt2.xyz} OBS=${DOMAIN_OBS:-obs.cxt2.xyz}
 export HOST_NOTE="${GITHUB_REPOSITORY:-contextgw-deployment-pipeline}"
 
 body=$(python3 - <<'PY'
