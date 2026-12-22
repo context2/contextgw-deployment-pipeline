@@ -62,6 +62,9 @@ spec:
             {{- end }}
             {{- if .Values.controlPlane.idp.url }}
             - {name: CP_IDP_URL, value: {{ .Values.controlPlane.idp.url | quote }}}
+            {{- if .Values.controlPlane.idp.resource }}
+            - {name: CP_IDP_RESOURCE, value: {{ .Values.controlPlane.idp.resource | quote }}}
+            {{- end }}
             - {name: CP_IDP_CLIENT_ID, value: {{ .Values.controlPlane.idp.clientId | quote }}}
             - name: CP_IDP_CLIENT_SECRET
               valueFrom: {secretKeyRef: {name: {{ include "cp.idpSecret" . }}, key: CP_IDP_CLIENT_SECRET}}

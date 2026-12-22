@@ -122,6 +122,7 @@ data:
               userAttributes: [email, name, groups]
   31-control-plane-users.yaml: |
     resource_type: application
+    id: 01900000-0000-7000-8000-0000000000a1
     name: Context Gateway control plane users
     type: m2m
     inboundAuthConfig:
@@ -132,4 +133,17 @@ data:
           grantTypes: [client_credentials]
           tokenEndpointAuthMethod: client_secret_basic
           scopes: [system]
+  32-control-plane-users-role.yaml: |
+    resource_type: role
+    id: 01900000-0000-7000-8000-0000000000a2
+    name: Context Gateway control plane users
+    description: Lets the control plane read ThunderID's users
+    ouHandle: default
+    permissions:
+      - resourceServerId: 01900000-0000-7000-8000-000000000020
+        permissions:
+          - system
+    assignments:
+      - id: 01900000-0000-7000-8000-0000000000a1
+        type: app
   {{- end }}

@@ -82,7 +82,7 @@ USERS_ID=$(helm -n saas get values contextgw -a -o json | jq -r '.controlPlane.i
 USERS_SECRET=$(kubectl -n saas get secret contextgw-cp-idp -o jsonpath='{.data.CP_IDP_CLIENT_SECRET}' | base64 -d)
 post_error() { curl -sS "$@" "http://127.0.0.1:$TH/oauth2/token" | jq -r '.error // "none"'; }
 check "the sign-in client knows its secret (a bad code is refused, the client is not)" "[ \"\$(post_error -d client_id=$CP_ID -d client_secret=$CP_SECRET -d grant_type=authorization_code -d code=x -d redirect_uri=https://control.cxt2.xyz/auth/callback -d code_verifier=x)\" != invalid_client ] && [ \"\$(post_error -d client_id=$CP_ID -d client_secret=wrong -d grant_type=authorization_code -d code=x -d redirect_uri=https://control.cxt2.xyz/auth/callback -d code_verifier=x)\" = invalid_client ]"
-users_token() { curl -sS -u "$USERS_ID:$USERS_SECRET" -d grant_type=client_credentials -d scope=system "http://127.0.0.1:$TH/oauth2/token"; }
+users_token() { curl -sS -u "$USERS_ID:$USERS_SECRET" -d grant_type=client_credentials -d scope=system -d resource=https://localhost:8090/mcp "http://127.0.0.1:$TH/oauth2/token"; }
 users_token | jq -c '{error, error_description, scope, token_type}' || true
 check "the Users client gets a token with client credentials" "users_token | jq -e .access_token"
 
