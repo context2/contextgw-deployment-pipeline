@@ -18,8 +18,6 @@ jobs:
     env:
       # The environment's variables: what is not secret
       LETSENCRYPT_EMAIL: ${{ vars.LETSENCRYPT_EMAIL }}
-      CP_OIDC_CLIENT_ID: ${{ vars.CP_OIDC_CLIENT_ID }}
-      CP_IDP_CLIENT_ID: ${{ vars.CP_IDP_CLIENT_ID }}
       MAIL_FROM: ${{ vars.MAIL_FROM }}
       DOMAIN_CONSOLE: ${{ vars.DOMAIN_CONSOLE }}
       DOMAIN_CONTROL: ${{ vars.DOMAIN_CONTROL }}
@@ -30,10 +28,7 @@ jobs:
       SENDPULSE_SMTP_PASSWORD: ${{ secrets.SENDPULSE_SMTP_PASSWORD }}
       SENDPULSE_API_ID: ${{ secrets.SENDPULSE_API_ID }}
       SENDPULSE_API_SECRET: ${{ secrets.SENDPULSE_API_SECRET }}
-      CP_OIDC_CLIENT_SECRET: ${{ secrets.CP_OIDC_CLIENT_SECRET }}
-      CP_SESSION_SECRET: ${{ secrets.CP_SESSION_SECRET }}
       CP_SECRET_KEY: ${{ secrets.CP_SECRET_KEY }}
-      CP_IDP_CLIENT_SECRET: ${{ secrets.CP_IDP_CLIENT_SECRET }}
       STRIPE_SECRET_KEY: ${{ secrets.STRIPE_SECRET_KEY }}
       TYPESAFE_API_KEY: ${{ secrets.TYPESAFE_API_KEY }}
       THUNDER_ADMIN_PASSWORD: ${{ secrets.THUNDER_ADMIN_PASSWORD }}
@@ -69,17 +64,11 @@ jobs:
         run: |
           set -euo pipefail
           sets=()
-          [ -z "$CP_OIDC_CLIENT_ID" ] || sets+=(--set-string "controlPlane.auth.clientId=$CP_OIDC_CLIENT_ID")
-          [ -z "$CP_IDP_CLIENT_ID" ] || sets+=(--set-string "controlPlane.idp.clientId=$CP_IDP_CLIENT_ID")
           [ -z "$MAIL_FROM" ] || sets+=(--set-string "controlPlane.mail.from=$MAIL_FROM")
           [ -z "$DOMAIN_CONSOLE" ] || sets+=(--set-string "domains.console=$DOMAIN_CONSOLE" --set-string "gateway.control.consoleHost=$DOMAIN_CONSOLE" --set-string "controlPlane.mail.consoleUrl=https://$DOMAIN_CONSOLE")
           [ -z "$DOMAIN_CONTROL" ] || sets+=(--set-string "domains.control=$DOMAIN_CONTROL" --set-string "controlPlane.baseUrl=https://$DOMAIN_CONTROL" --set-string "controlPlane.issuer=$DOMAIN_CONTROL" --set-string "gateway.control.issuer=$DOMAIN_CONTROL")
           [ -z "$DOMAIN_THUNDERID" ] || sets+=(--set-string "domains.thunderid=$DOMAIN_THUNDERID" --set-string "thunderid.configuration.server.publicUrl=https://$DOMAIN_THUNDERID" --set-string "controlPlane.auth.issuer=https://$DOMAIN_THUNDERID")
           [ -z "$DOMAIN_OBS" ] || sets+=(--set-string "domains.obs=$DOMAIN_OBS")
-          # The control plane has no sign-in until its ThunderID client exists: until then it is not installed, so it is never open
-          if [ -z "$CP_OIDC_CLIENT_ID" ] || [ -z "$CP_OIDC_CLIENT_SECRET" ] || [ -z "$CP_SESSION_SECRET" ]; then
-            sets+=(--set controlPlane.enabled=false)
-          fi
           if [ "$VERSION" = local ]; then
             helm dependency build charts/contextgw
             chart=charts/contextgw
@@ -101,10 +90,6 @@ jobs:
         run: |
           {
             echo "## Deployed"
-            echo "ThunderID's first admin password:"
-            echo '```'
-            echo "kubectl -n $NAMESPACE get secret thunderid-admin-credentials -o jsonpath='{.data.admin-password}' | base64 -d"
-            echo '```'
-            echo "Then sign in to ThunderID, make the control plane's OpenID client (redirect URI https://<control host>/auth/callback) and a client for"
-            echo "the Users page, and put them in the environment: CP_OIDC_CLIENT_ID (variable), CP_OIDC_CLIENT_SECRET (secret). Run deploy again."
+            echo "The logins were sent to the chat space. Open https://${DOMAIN_CONTROL:-control.cxt2.xyz} and sign in with ThunderID's admin"
+            echo "login: the first person to sign in becomes the control plane's admin."
           } >> "$GITHUB_STEP_SUMMARY"

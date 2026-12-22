@@ -75,6 +75,15 @@ check "the chart made a client id and a secret" "[ -n '$SSO_ID' ] && [ \${#SSO_S
 check "ThunderID knows the client and its secret (a bad code is refused, the client is not)" "[ \"\$(token_error '$SSO_ID' '$SSO_SECRET')\" != invalid_client ] && [ \"\$(token_error '$SSO_ID' wrong-secret)\" = invalid_client ]"
 check "the gateway sends a person to sign in at ThunderID" "[ \"\$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:$GW/console/login)\" = 302 ] && curl -s -o /dev/null -D - http://127.0.0.1:$GW/console/login | grep -i '^location:' | grep -q 'thunderid.cxt2.xyz/oauth2/authorize'"
 
+section "ThunderID has the control plane's two clients, made by the chart"
+CP_ID=$(helm -n saas get values contextgw -a -o json | jq -r '.controlPlane.auth.clientId')
+CP_SECRET=$(kubectl -n saas get secret contextgw-cp-auth -o jsonpath='{.data.CP_OIDC_CLIENT_SECRET}' | base64 -d)
+USERS_ID=$(helm -n saas get values contextgw -a -o json | jq -r '.controlPlane.idp.clientId')
+USERS_SECRET=$(kubectl -n saas get secret contextgw-cp-idp -o jsonpath='{.data.CP_IDP_CLIENT_SECRET}' | base64 -d)
+post_error() { curl -sS "$@" "http://127.0.0.1:$TH/oauth2/token" | jq -r '.error // "none"'; }
+check "the sign-in client knows its secret (a bad code is refused, the client is not)" "[ \"\$(post_error -d client_id=$CP_ID -d client_secret=$CP_SECRET -d grant_type=authorization_code -d code=x -d redirect_uri=https://control.cxt2.xyz/auth/callback -d code_verifier=x)\" != invalid_client ] && [ \"\$(post_error -d client_id=$CP_ID -d client_secret=wrong -d grant_type=authorization_code -d code=x -d redirect_uri=https://control.cxt2.xyz/auth/callback -d code_verifier=x)\" = invalid_client ]"
+check "the Users client gets a token with client credentials" "curl -sS -u '$USERS_ID:$USERS_SECRET' -d grant_type=client_credentials -d scope=system http://127.0.0.1:$TH/oauth2/token | jq -e .access_token"
+
 section "The control plane manages the gateway"
 check "the bootstrap registered the gateway and it is connected" \
   "wait_for gw 60 \"[ \\\"\\\$(curl -fsS http://127.0.0.1:$CP/api/overview | jq -r '.gateways[0].connected')\\\" = true ]\""

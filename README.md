@@ -42,6 +42,8 @@ ThunderID's first admin password.
 
 The full walkthrough, from an empty server to signed in, is in [GUIDE.md](GUIDE.md).
 
+The sign-in clients (the gateway console's, and the control plane's two) are made by the chart in ThunderID, with generated secrets. The first person to sign in to the control plane, with ThunderID's admin login, becomes its admin.
+
 ## Storage
 
 The gateway's data volume goes to R2 when the R2 secrets are set: it is shared by every replica (`ReadWriteMany`). PostgreSQL, OpenObserve
@@ -57,13 +59,11 @@ The `deploy` workflow does the rest on a K3s cluster you reach with a kubeconfig
 | `KUBE_CONFIG` | The cluster's kubeconfig, in base64 |
 | `SENDPULSE_SMTP_USER`, `SENDPULSE_SMTP_PASSWORD` | Mail over SendPulse SMTP |
 | `SENDPULSE_API_ID`, `SENDPULSE_API_SECRET` | Optional: SendPulse's REST API, for delivery status |
-| `CP_OIDC_CLIENT_SECRET`, `CP_SESSION_SECRET` | The control plane's sign-in with ThunderID |
 | `CP_SECRET_KEY` | A Fernet key that encrypts the gateways' secrets at rest |
 | `STRIPE_SECRET_KEY` | Optional: invoices in Stripe |
 | `TYPESAFE_API_KEY` | Optional: the gateway's intelligence provider |
 | `THUNDER_ADMIN_PASSWORD` | Optional: ThunderID's first admin password (else it is generated) |
 | `GOOGLE_WEBHOOK` | A Google Chat space's webhook: deploy sends the logins (ThunderID, OpenObserve, the control secret) there |
-| `CP_IDP_CLIENT_SECRET` | The control plane's ThunderID client for the Users page; its id is the variable `CP_IDP_CLIENT_ID` |
 | `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_ACCOUNT_ID` | Optional: Cloudflare R2 for the gateway's data volume. Deploy installs the S3 CSI driver and the storage class `r2` |
 | `DB_DSN` | The PostgreSQL (with pgvector) the gateway and the control plane share, e.g. `postgresql://user:pass@host:5432/contextgw`. The control plane has no DSN of its own: it always uses the gateway's. A plain `helm install` without it runs PostgreSQL in the cluster and makes the DSN itself |
 | `GHCR_PULL_TOKEN` | Optional: to pull private images |
@@ -72,7 +72,6 @@ The `deploy` workflow does the rest on a K3s cluster you reach with a kubeconfig
 |---|---|
 | `R2_BUCKET` | The R2 bucket for the volumes (default `contextgw`); make it first. Every volume gets its own prefix in it |
 | `LETSENCRYPT_EMAIL` | The account email for certificates |
-| `CP_OIDC_CLIENT_ID` | The control plane's ThunderID client |
 | `MAIL_FROM` | The sender, an address SendPulse has verified |
 | `DOMAIN_CONSOLE`, `DOMAIN_CONTROL`, `DOMAIN_THUNDERID`, `DOMAIN_OBS` | Optional: the public names, if not the defaults above |
 

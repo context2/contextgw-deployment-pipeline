@@ -81,8 +81,11 @@ controlPlane:
   pollSeconds: 60
   signupGateway: ""
   # no database setting of its own: it uses gateway.database, so the gateway and the control plane always share one DSN
-  auth: {disabled: false, issuer: "https://thunderid.cxt2.xyz", clientId: "", existingSecret: "", clientSecret: "", sessionSecret: "", adminGroup: cp-admin, viewerGroup: cp-viewer}
-  idp: {url: "http://thunderid:8090", clientId: "", existingSecret: "", clientSecret: ""}
+  # ThunderID makes the control plane's two clients when it is first set up; their secrets are generated into the Secrets
+  # contextgw-cp-auth and contextgw-cp-idp. The first person to sign in becomes the admin (firstAdmin), unless a group is set up.
+  autoClients: true
+  auth: {disabled: false, issuer: "https://thunderid.cxt2.xyz", clientId: contextgw-control, existingSecret: contextgw-cp-auth, firstAdmin: true, clientSecret: "", sessionSecret: "", adminGroup: cp-admin, viewerGroup: cp-viewer}
+  idp: {url: "http://thunderid:8090", clientId: contextgw-control-users, existingSecret: contextgw-cp-idp, clientSecret: ""}
   stripe: {existingSecret: ""}
   encryption: {existingSecret: ""}
   # Mail goes out over SendPulse SMTP. Make a Secret with CP_SMTP_USER and CP_SMTP_PASSWORD (SendPulse, Settings, SMTP) and name it here.
@@ -157,7 +160,7 @@ thunderid:
   certs: {persistence: {storageClass: local-path, size: 16Mi}}
   secrets: {persistence: {storageClass: local-path, size: 16Mi}}
   bootstrap:
-    configMap: {name: thunderid-bootstrap-gateway, files: [20-gateway-console.yaml]}
+    configMap: {name: thunderid-bootstrap-gateway, files: [20-gateway-console.yaml, 30-control-plane.yaml, 31-control-plane-users.yaml]}
   configuration:
     server:
       httpOnly: true
