@@ -13,6 +13,7 @@ controlPlane:
     host: mailpit
     port: 1025
     security: none
+    transport: smtp
 openobserve:
   resources:
     requests: {cpu: 50m, memory: 256Mi}

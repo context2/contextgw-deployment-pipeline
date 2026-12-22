@@ -54,10 +54,8 @@ In Settings, Environments, make an environment named `production` and add these.
 | `KUBE_CONFIG` | yes | Kubeconfig in base64 (see below) |
 | `DB_DSN` | yes | `postgresql://user:password@host:5432/contextgw` |
 | `GOOGLE_WEBHOOK` | yes | Chat space webhook URL |
-| `SENDPULSE_SMTP_USER` | yes | SendPulse SMTP login |
-| `SENDPULSE_SMTP_PASSWORD` | yes | SendPulse SMTP password |
+| `RESEND_API_KEY` | yes | Resend API key (Resend, API Keys) |
 | `CP_SECRET_KEY` | yes | Fernet key (see below) |
-| `SENDPULSE_API_ID`, `SENDPULSE_API_SECRET` | no | Delivery status |
 | `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_ACCOUNT_ID` | no | R2 gateway volume |
 | `STRIPE_SECRET_KEY` | no | Stripe invoices |
 | `TYPESAFE_API_KEY` | no | The gateway's AI provider key |
@@ -158,7 +156,7 @@ kubectl -n saas get secret contextgw-openobserve -o jsonpath='{.data.ZO_ROOT_USE
 | A certificate stays `False` | `kubectl -n saas describe certificate`; DNS and port 80 |
 | Control plane sign-in refused | `kubectl -n saas logs job/thunderid-setup` |
 | A PVC stays `Pending` on `r2` | R2 token or `R2_ACCOUNT_ID`: `kubectl -n kube-system logs sts/csi-s3-provisioner` |
-| No mail | `kubectl -n saas logs deploy/contextgw-cp`; the sender must be verified in SendPulse |
+| No mail | `kubectl -n saas logs deploy/contextgw-cp`; the sender's domain must be verified in Resend |
 | Down after a restart | `kubectl -n saas get pods`; `DB_DSN` must be reachable |
 
 ## Not covered yet

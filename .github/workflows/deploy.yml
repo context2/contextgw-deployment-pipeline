@@ -24,10 +24,7 @@ jobs:
       DOMAIN_THUNDERID: ${{ vars.DOMAIN_THUNDERID }}
       DOMAIN_OBS: ${{ vars.DOMAIN_OBS }}
       # The environment's secrets
-      SENDPULSE_SMTP_USER: ${{ secrets.SENDPULSE_SMTP_USER }}
-      SENDPULSE_SMTP_PASSWORD: ${{ secrets.SENDPULSE_SMTP_PASSWORD }}
-      SENDPULSE_API_ID: ${{ secrets.SENDPULSE_API_ID }}
-      SENDPULSE_API_SECRET: ${{ secrets.SENDPULSE_API_SECRET }}
+      RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
       CP_SECRET_KEY: ${{ secrets.CP_SECRET_KEY }}
       STRIPE_SECRET_KEY: ${{ secrets.STRIPE_SECRET_KEY }}
       TYPESAFE_API_KEY: ${{ secrets.TYPESAFE_API_KEY }}

@@ -88,16 +88,15 @@ controlPlane:
   idp: {url: "http://thunderid:8090", resource: "https://localhost:8090/mcp", clientId: contextgw-control-users, existingSecret: contextgw-cp-idp, clientSecret: ""}
   stripe: {existingSecret: ""}
   encryption: {existingSecret: ""}
-  # Mail goes out over SendPulse SMTP. Make a Secret with CP_SMTP_USER and CP_SMTP_PASSWORD (SendPulse, Settings, SMTP) and name it here.
-  # Add CP_SENDPULSE_ID and CP_SENDPULSE_SECRET to it to send through the REST API and to read delivery status.
+  # Mail goes out over Resend. Make a Secret with RESEND_API_KEY and name it here (the deploy workflow does).
   mail:
     existingSecret: ""
-    host: smtp-pulse.com
+    host: smtp.resend.com       # only for transport smtp
     port: 587
     security: starttls          # starttls (587, 2525) | ssl (465) | none
-    from: "Context Gateway <no-reply@cxt2.xyz>"   # an address SendPulse has verified
+    from: "Context Gateway <no-reply@cxt2.xyz>"   # an address on a domain verified in Resend
     replyTo: ""
-    transport: smtp             # smtp | api
+    transport: api              # api | smtp
     consoleUrl: https://console.cxt2.xyz
     supportEmail: support@cxt2.xyz
   resources:
