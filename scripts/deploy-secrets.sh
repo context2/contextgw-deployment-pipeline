@@ -8,15 +8,18 @@
 #   STRIPE_SECRET_KEY                                 invoices in Stripe
 #   TYPESAFE_API_KEY                                  the gateway's intelligence provider
 #   THUNDER_ADMIN_PASSWORD                            ThunderID's first admin password (otherwise it is generated)
-#   R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, R2_ACCOUNT_ID   Cloudflare R2: the gateway's data volume lives there (storage class r2)
+#   R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, R2_ACCOUNT_ID   Cloudflare R2: every volume lives in the bucket, one prefix each
+#   R2_BUCKET                                         the bucket (default contextgw)
 #   DB_DSN                                            optional; both the gateway and the control plane use it (otherwise postgres-0, database contextgw)
 #   GHCR_USER, GHCR_TOKEN                             to pull private images from ghcr.io
 set -euo pipefail
 
 NS=${1:?namespace}
 OUT=${2:?values file}
-: > "$OUT"
 kubectl create namespace "$NS" --dry-run=client -o yaml | kubectl apply -f -
+
+# the lines under each top-level key; each key is written once, since a values file keeps only the last of a repeated key
+gateway="" controlplane="" thunderid="" storage=""
 
 # a Secret from the variables that are set; the names of the keys are the variables'
 secret() {
@@ -31,34 +34,45 @@ secret() {
 }
 
 if RESEND_API_KEY=${RESEND_API_KEY:-} && secret resend RESEND_API_KEY; then
-  printf 'controlPlane:\n  mail: {existingSecret: resend}\n' >> "$OUT"
+  controlplane+=$'  mail: {existingSecret: resend}\n'
 fi
 if secret contextgw-cp-encryption CP_SECRET_KEY; then
-  printf 'controlPlane:\n  encryption: {existingSecret: contextgw-cp-encryption}\n' >> "$OUT"
+  controlplane+=$'  encryption: {existingSecret: contextgw-cp-encryption}\n'
 fi
 if STRIPE_KEY=${STRIPE_SECRET_KEY:-} && CP_STRIPE_KEY=$STRIPE_KEY secret contextgw-cp-stripe CP_STRIPE_KEY; then
-  printf 'controlPlane:\n  stripe: {existingSecret: contextgw-cp-stripe}\n' >> "$OUT"
+  controlplane+=$'  stripe: {existingSecret: contextgw-cp-stripe}\n'
 fi
 # the gateway's intelligence provider key
 if secret contextgw-extra TYPESAFE_API_KEY; then
-  printf 'gateway:\n  extraEnvFrom: [contextgw-extra]\n  config:\n    intelligence: {enabled: true, provider: {type: typesafe, api_key: "env:TYPESAFE_API_KEY"}}\n' >> "$OUT"
+  gateway+=$'  extraEnvFrom: [contextgw-extra]\n  config:\n    intelligence: {enabled: true, provider: {type: typesafe, api_key: "env:TYPESAFE_API_KEY"}}\n'
 fi
 if THUNDER_PASSWORD=${THUNDER_ADMIN_PASSWORD:-} && password=$THUNDER_PASSWORD secret thunderid-admin password; then
-  printf 'thunderid:\n  setup:\n    admin: {passwordRef: {name: thunderid-admin, key: password}}\n' >> "$OUT"
+  thunderid+=$'  setup:\n    admin: {passwordRef: {name: thunderid-admin, key: password}}\n'
 fi
 if [ -n "${R2_ACCESS_KEY_ID:-}" ] && [ -n "${R2_SECRET_ACCESS_KEY:-}" ] && [ -n "${R2_ACCOUNT_ID:-}" ]; then
-  # the gateway's files go to R2, shared by every replica; PostgreSQL and OpenObserve need a real file system and stay on local-path
-  printf 'gateway:\n  persistence: {storageClass: r2, accessMode: ReadWriteMany}\n' >> "$OUT"
+  # every volume is a prefix in the bucket: postgres/, gateway/, openobserve/, thunderid-certs/, thunderid-secrets/
+  storage+="  r2: {enabled: true, bucket: \"${R2_BUCKET:-contextgw}\"}"$'\n'
+  gateway+=$'  persistence: {accessMode: ReadWriteMany}\n'
+  thunderid+=$'  certs: {persistence: {storageClass: r2-static}}\n  secrets: {persistence: {storageClass: r2-static}}\n'
 fi
 if gateway_dsn=${DB_DSN:-} && [ -n "$gateway_dsn" ]; then
   kubectl -n "$NS" create secret generic contextgw-external-db --from-literal=gateway-dsn="$gateway_dsn" --dry-run=client -o yaml | kubectl apply -f - >/dev/null
   echo "secret contextgw-external-db"
-  printf 'gateway:\n  database: {existingSecret: contextgw-external-db}\n' >> "$OUT"
+  gateway+=$'  database: {existingSecret: contextgw-external-db}\n'
 fi
 if [ -n "${GHCR_TOKEN:-}" ]; then
   kubectl -n "$NS" create secret docker-registry ghcr-pull --docker-server=ghcr.io --docker-username="${GHCR_USER:-token}" --docker-password="$GHCR_TOKEN" \
     --dry-run=client -o yaml | kubectl apply -f - >/dev/null
   echo "secret ghcr-pull"
-  printf 'gateway:\n  imagePullSecrets: [{name: ghcr-pull}]\ncontrolPlane:\n  imagePullSecrets: [{name: ghcr-pull}]\nthunderid:\n  deployment:\n    image: {imagePullSecret: ghcr-pull}\n' >> "$OUT"
+  gateway+=$'  imagePullSecrets: [{name: ghcr-pull}]\n'
+  controlplane+=$'  imagePullSecrets: [{name: ghcr-pull}]\n'
+  thunderid+=$'  deployment:\n    image: {imagePullSecret: ghcr-pull}\n'
 fi
+
+{
+  [ -z "$storage" ] || printf 'storage:\n%s' "$storage"
+  [ -z "$gateway" ] || printf 'gateway:\n%s' "$gateway"
+  [ -z "$controlplane" ] || printf 'controlPlane:\n%s' "$controlplane"
+  [ -z "$thunderid" ] || printf 'thunderid:\n%s' "$thunderid"
+} > "$OUT"
 echo "values written to $OUT:"; cat "$OUT"

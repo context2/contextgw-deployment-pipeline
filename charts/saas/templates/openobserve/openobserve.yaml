@@ -76,8 +76,8 @@ spec:
     - metadata: {name: data}
       spec:
         accessModes: [ReadWriteOnce]
-        {{- if default .Values.storage.className .Values.openobserve.persistence.storageClass }}
-        storageClassName: {{ default .Values.storage.className .Values.openobserve.persistence.storageClass | quote }}
+        {{- with include "saas.storageClass" (dict "root" $ "class" .Values.openobserve.persistence.storageClass) }}
+        storageClassName: {{ . | quote }}
         {{- end }}
         resources:
           requests: {storage: {{ .Values.openobserve.persistence.size }}}

@@ -1,0 +1,8 @@
+# What scripts/deploy-secrets.sh writes when the R2 secrets are set, for rendering the chart in R2 mode
+storage:
+  r2: {enabled: true, bucket: contextgw}
+gateway:
+  persistence: {accessMode: ReadWriteMany}
+thunderid:
+  certs: {persistence: {storageClass: r2-static}}
+  secrets: {persistence: {storageClass: r2-static}}

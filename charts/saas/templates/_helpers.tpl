@@ -7,3 +7,12 @@
 {{- randAlphaNum 40 -}}
 {{- end -}}
 {{- end -}}
+
+{{/* The class a claim asks for: the R2 volumes' class in R2 mode, else its own or the chart's */}}
+{{- define "saas.storageClass" -}}
+{{- if .root.Values.storage.r2.enabled -}}
+{{- .root.Values.storage.r2.className -}}
+{{- else -}}
+{{- default .root.Values.storage.className .class -}}
+{{- end -}}
+{{- end -}}

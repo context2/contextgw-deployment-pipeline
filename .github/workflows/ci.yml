@@ -23,9 +23,10 @@ jobs:
           helm lint charts/saas --set controlPlane.enabled=false
           helm lint charts/saas -f ci/values-e2e.yaml
           helm lint charts/saas -f ci/values-k3s.yaml
+          helm lint charts/saas -f ci/values-k3s.yaml -f ci/values-r2.yaml
       - name: Rendered manifests are valid Kubernetes
         run: |
-          for values in "--set controlPlane.auth.disabled=true" "--set controlPlane.enabled=false" "-f ci/values-e2e.yaml" "-f ci/values-k3s.yaml"; do
+          for values in "--set controlPlane.auth.disabled=true" "--set controlPlane.enabled=false" "-f ci/values-e2e.yaml" "-f ci/values-k3s.yaml" "-f ci/values-r2.yaml"; do
             helm template contextgw charts/saas -n saas $values \
               | kubeconform -strict -ignore-missing-schemas -summary -kubernetes-version 1.31.0
           done
@@ -39,6 +40,13 @@ jobs:
           ! echo "$out" | grep -E '^kind: (PersistentVolume|StorageClass)$'   # local-path makes the volumes
           kube=$(helm template contextgw charts/saas -n saas -f ci/values-e2e.yaml)
           ! echo "$kube" | grep -E '^kind: (Ingress|HTTPRoute|Gateway)$'
+      - name: In R2 mode every claim has a volume on its own prefix in the bucket
+        run: |
+          out=$(helm template contextgw charts/saas -n saas -f ci/values-r2.yaml)
+          for p in postgres gateway openobserve thunderid-certs thunderid-secrets; do echo "$out" | grep -q "volumeHandle: contextgw/$p$"; done
+          [ "$(echo "$out" | grep -c 'driver: ru.yandex.s3.csi')" = 5 ]
+          [ "$(echo "$out" | grep -cE 'storageClassName: "?r2-static"?$')" = 10 ]   # five volumes and their five claims
+          ! echo "$out" | grep -E 'local-path|hostPath'
       - name: Without a sign-in the control plane is not installed
         run: |
           out=$(helm template contextgw charts/saas -n saas --set controlPlane.enabled=false)

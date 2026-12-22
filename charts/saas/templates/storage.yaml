@@ -84,3 +84,55 @@ spec:
           hostPath: {path: {{ $s.basePath | quote }}, type: DirectoryOrCreate}
 {{- end }}
 {{- end }}
+{{- if $s.r2.enabled }}
+{{- $r := $s.r2 }}
+{{- if eq $s.mode "static" }}
+{{- fail "storage.r2.enabled and storage.mode static both place the volumes; use one" }}
+{{- end }}
+{{- range $c := list $.Values.thunderid.certs.persistence $.Values.thunderid.secrets.persistence }}
+{{- if ne $c.storageClass $r.className }}
+{{- fail (printf "with storage.r2 set thunderid.certs.persistence.storageClass and thunderid.secrets.persistence.storageClass to %s" $r.className) }}
+{{- end }}
+{{- end }}
+{{- $pg := lookup "v1" "PersistentVolumeClaim" $ns "data-postgres-0" }}
+{{- if and $pg (ne (default "" $pg.spec.storageClassName) $r.className) }}
+{{- fail (printf "this release keeps its data on %s; R2 needs a fresh install, the data is not copied: uninstall, delete the PVCs in %s, install again" (default "the default class" $pg.spec.storageClassName) $ns) }}
+{{- end }}
+{{- $gw := $.Values.gateway.persistence }}
+{{- $volumes := list
+  (dict "name" "postgres" "size" $.Values.postgres.persistence.size "claim" "data-postgres-0" "uid" 999 "access" "ReadWriteOnce" "on" true)
+  (dict "name" "gateway" "size" $gw.size "claim" "contextgw-data" "uid" 10001 "access" $gw.accessMode "on" (and $gw.enabled (not $gw.existingClaim)))
+  (dict "name" "openobserve" "size" $.Values.openobserve.persistence.size "claim" "data-openobserve-0" "uid" 10001 "access" "ReadWriteOnce" "on" $.Values.openobserve.enabled)
+  (dict "name" "thunderid-certs" "size" $.Values.thunderid.certs.persistence.size "claim" "thunderid-certs-pvc" "uid" 10001 "access" "ReadWriteOnce" "on" true)
+  (dict "name" "thunderid-secrets" "size" $.Values.thunderid.secrets.persistence.size "claim" "thunderid-secrets-pvc" "uid" 10001 "access" "ReadWriteOnce" "on" true) }}
+{{- range $v := $volumes }}
+{{- if $v.on }}
+---
+# The prefix {{ $v.name }}/ in the bucket, owned by the uid its pod runs as
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: {{ printf "contextgw-%s-r2-%s" $ns $v.name }}
+  annotations:
+    helm.sh/hook: pre-install
+    helm.sh/hook-weight: "-49"
+    helm.sh/hook-delete-policy: before-hook-creation
+spec:
+  capacity: {storage: {{ $v.size }}}
+  accessModes: [{{ $v.access }}]
+  persistentVolumeReclaimPolicy: Retain
+  storageClassName: {{ $r.className }}
+  claimRef: {namespace: {{ $ns }}, name: {{ $v.claim }}}
+  csi:
+    driver: ru.yandex.s3.csi
+    volumeHandle: {{ printf "%s/%s" (required "storage.r2.bucket is the bucket the volumes live in" $r.bucket) $v.name }}
+    controllerPublishSecretRef: {name: {{ $r.secret.name }}, namespace: {{ $r.secret.namespace }}}
+    nodePublishSecretRef: {name: {{ $r.secret.name }}, namespace: {{ $r.secret.namespace }}}
+    nodeStageSecretRef: {name: {{ $r.secret.name }}, namespace: {{ $r.secret.namespace }}}
+    volumeAttributes:
+      capacity: {{ $v.size | quote }}
+      mounter: geesefs
+      options: {{ printf "%s --uid %d --gid %d --dir-mode 0700 --file-mode 0600" $r.options (int $v.uid) (int $v.uid) | quote }}
+{{- end }}
+{{- end }}
+{{- end }}
