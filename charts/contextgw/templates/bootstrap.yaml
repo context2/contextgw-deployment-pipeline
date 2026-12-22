@@ -1,4 +1,4 @@
-{{- if .Values.bootstrap.registerGateway }}
+{{- if and .Values.bootstrap.registerGateway .Values.controlPlane.enabled }}
 {{- if not .Values.controlPlane.auth.disabled }}
 {{- fail "bootstrap.registerGateway calls the control plane's API without signing in: it needs controlPlane.auth.disabled" }}
 {{- end }}

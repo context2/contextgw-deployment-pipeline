@@ -8,8 +8,8 @@ metadata:
     helm.sh/resource-policy: keep
 spec:
   accessModes: [{{ .Values.gateway.persistence.accessMode }}]
-  {{- if .Values.gateway.persistence.storageClass }}
-  storageClassName: {{ .Values.gateway.persistence.storageClass | quote }}
+  {{- if default .Values.storage.className .Values.gateway.persistence.storageClass }}
+  storageClassName: {{ default .Values.storage.className .Values.gateway.persistence.storageClass | quote }}
   {{- end }}
   resources:
     requests: {storage: {{ .Values.gateway.persistence.size }}}

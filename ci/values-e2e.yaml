@@ -1,6 +1,12 @@
 # The test install: images built from source and loaded into kind, sign-in off, keyword search only so the models are not downloaded
 storage:
+  mode: static
+  className: local-storage
   node: saas-control-plane
+ingress: {enabled: false}
+thunderid:
+  certs: {persistence: {storageClass: local-storage}}
+  secrets: {persistence: {storageClass: local-storage}}
 openobserve:
   resources:
     requests: {cpu: 50m, memory: 256Mi}
@@ -23,3 +29,8 @@ controlPlane:
   auth: {disabled: true}
   signupGateway: eu-1
   idp: {url: ""}
+  mail:
+    existingSecret: ci-mail
+    host: mailpit
+    port: 1025
+    security: none

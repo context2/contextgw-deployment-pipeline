@@ -5,11 +5,14 @@ domains:
   console: console.cxt2.xyz
   control: control.cxt2.xyz
 
-# Local storage: one StorageClass and a PersistentVolume for each thing that keeps data, all on one node.
-# A hook Job makes the directories on that node. Replicas that share a ReadWriteOnce volume run on that node.
+# Where the data lives. The default is a K3s cluster: its local-path provisioner makes the volumes.
+# For a cluster with no provisioner, mode static makes the StorageClass and the volumes on one node (storage.node).
 storage:
+  # dynamic: the cluster's own provisioner makes the volumes; className is its class (K3s: local-path).
+  # static: a StorageClass and a PersistentVolume for each thing that keeps data, on one node.
+  mode: dynamic
   createClass: true
-  className: local-storage
+  className: local-path
   node: ""                    # the Kubernetes node name that holds the data
   basePath: /var/lib/contextgw
   postgres: {size: 20Gi}
@@ -17,6 +20,13 @@ storage:
   openobserve: {size: 20Gi}
   thunder: {size: 16Mi}       # each of the two small volumes ThunderID keeps its keys and secrets on
   prepare: true               # make the directories first; turn off when they already exist
+
+# One Ingress for each public name, with a certificate from cert-manager (scripts/bootstrap-cluster.sh makes the issuer).
+# Set enabled to false on a cluster that manages its own ingresses.
+ingress:
+  enabled: true
+  className: traefik
+  clusterIssuer: letsencrypt
 
 # Made once and kept on upgrade; give your own Secrets to replace them
 secrets:
@@ -41,19 +51,24 @@ gateway:
   database: {existingSecret: contextgw-db, key: gateway-dsn, dsn: ""}
   control: {enabled: true, issuer: control.cxt2.xyz, existingSecret: contextgw-control, secretKey: CONTROL_PLANE_SECRET, secret: "", consoleHost: console.cxt2.xyz}
   valkey: {url: "redis://valkey:6379"}
-  config: {}
-  persistence: {enabled: true, existingClaim: "", storageClass: local-storage, size: 10Gi, accessMode: ReadWriteOnce}
+  # The gateway's own settings for the SaaS; they are merged over the gateway's defaults
+  config:
+    console: {allow_install: true}   # the control plane installs, updates and removes modules through the gateway
+    pipeline: {startup_sync: background}
+  persistence: {enabled: true, existingClaim: "", storageClass: "", size: 10Gi, accessMode: ReadWriteOnce}
   resources:
     requests: {cpu: 200m, memory: 768Mi}
     limits: {cpu: "2", memory: 3Gi}
   extraEnv: []
+  extraEnvFrom: []   # names of Secrets whose keys become environment variables, e.g. an API key a setting reads with env:NAME
   podAnnotations: {}
   nodeSelector: {}
   tolerations: []
   affinity: {}
 
-# The control plane
+# The control plane. The deploy turns it off until its sign-in (a ThunderID client) is set, so it is never open without one.
 controlPlane:
+  enabled: true
   image: {repository: ghcr.io/context2/saas/contextgw-cp, tag: "", pullPolicy: IfNotPresent}
   imagePullSecrets: []
   replicaCount: 1
@@ -62,11 +77,24 @@ controlPlane:
   issuer: control.cxt2.xyz
   pollSeconds: 60
   signupGateway: ""
-  database: {existingSecret: contextgw-db, key: cp-dsn, dsn: ""}
-  auth: {disabled: false, issuer: "", clientId: "", existingSecret: "", clientSecret: "", sessionSecret: "", adminGroup: cp-admin, viewerGroup: cp-viewer}
+  # the gateway's own database: the control plane adds its tables to it
+  database: {existingSecret: contextgw-db, key: gateway-dsn, dsn: ""}
+  auth: {disabled: false, issuer: "https://thunderid.cxt2.xyz", clientId: "", existingSecret: "", clientSecret: "", sessionSecret: "", adminGroup: cp-admin, viewerGroup: cp-viewer}
   idp: {url: "http://thunderid:8090", clientId: "", existingSecret: "", clientSecret: ""}
   stripe: {existingSecret: ""}
   encryption: {existingSecret: ""}
+  # Mail goes out over SendPulse SMTP. Make a Secret with CP_SMTP_USER and CP_SMTP_PASSWORD (SendPulse, Settings, SMTP) and name it here.
+  # Add CP_SENDPULSE_ID and CP_SENDPULSE_SECRET to it to send through the REST API and to read delivery status.
+  mail:
+    existingSecret: ""
+    host: smtp-pulse.com
+    port: 587
+    security: starttls          # starttls (587, 2525) | ssl (465) | none
+    from: "Context Gateway <no-reply@cxt2.xyz>"   # an address SendPulse has verified
+    replyTo: ""
+    transport: smtp             # smtp | api
+    consoleUrl: https://console.cxt2.xyz
+    supportEmail: support@cxt2.xyz
   resources:
     requests: {cpu: 25m, memory: 96Mi}
     limits: {cpu: 500m, memory: 256Mi}
@@ -81,19 +109,19 @@ openobserve:
   enabled: true
   image: {repository: openobserve/openobserve, tag: v1.2.0, pullPolicy: IfNotPresent}
   email: root@contextgw.local     # the root sign-in; its password is made once and kept in the Secret contextgw-openobserve
-  persistence: {storageClass: local-storage, size: 20Gi}
+  persistence: {storageClass: "", size: 20Gi}
   resources:
     requests: {cpu: 100m, memory: 384Mi}
     limits: {cpu: "2", memory: 2Gi}
   nodeSelector: {}
   tolerations: []
 
-# PostgreSQL with pgvector: one database per service
+# PostgreSQL with pgvector: one database for the gateway and the control plane (the control plane adds its tables), one set for ThunderID
 postgres:
   image: {repository: pgvector/pgvector, tag: pg17, pullPolicy: IfNotPresent}
   auth: {existingSecret: contextgw-db}
   thunderDatabases: [configdb, runtime_transient, entitydb, runtime_persistent]
-  persistence: {storageClass: local-storage, size: 20Gi}
+  persistence: {storageClass: "", size: 20Gi}
   config: {shared_buffers: 128MB, max_connections: "300"}
   resources:
     requests: {cpu: 100m, memory: 256Mi}
@@ -124,8 +152,8 @@ thunderid:
   gateway: {enabled: false}
   httproute: {enabled: false}
   persistence: {enabled: false}
-  certs: {persistence: {storageClass: local-storage, size: 16Mi}}
-  secrets: {persistence: {storageClass: local-storage, size: 16Mi}}
+  certs: {persistence: {storageClass: local-path, size: 16Mi}}
+  secrets: {persistence: {storageClass: local-path, size: 16Mi}}
   configuration:
     server:
       httpOnly: true

@@ -1,3 +1,4 @@
+{{- if .Values.controlPlane.enabled }}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -37,13 +38,13 @@ spec:
             - {name: CP_HOST, value: "0.0.0.0"}
             - {name: CP_PORT, value: "8200"}
             - {name: CP_ISSUER, value: {{ .Values.controlPlane.issuer | quote }}}
+            - {name: CP_BASE_URL, value: {{ required "controlPlane.baseUrl is the address of the console" .Values.controlPlane.baseUrl | quote }}}
             - {name: CP_POLL_SECONDS, value: {{ .Values.controlPlane.pollSeconds | quote }}}
             - name: CP_DSN
               valueFrom: {secretKeyRef: {name: {{ include "cp.dbSecret" . }}, key: {{ .Values.controlPlane.database.key }}}}
             {{- if .Values.controlPlane.auth.disabled }}
             - {name: CP_AUTH, value: "off"}
             {{- else }}
-            - {name: CP_BASE_URL, value: {{ required "baseUrl is needed when sign-in is on" .Values.controlPlane.baseUrl | quote }}}
             - {name: CP_OIDC_ISSUER, value: {{ required "auth.issuer is needed when sign-in is on" .Values.controlPlane.auth.issuer | quote }}}
             - {name: CP_OIDC_CLIENT_ID, value: {{ required "auth.clientId is needed when sign-in is on" .Values.controlPlane.auth.clientId | quote }}}
             - {name: CP_ADMIN_GROUP, value: {{ .Values.controlPlane.auth.adminGroup | quote }}}
@@ -61,6 +62,28 @@ spec:
             - {name: CP_IDP_CLIENT_ID, value: {{ .Values.controlPlane.idp.clientId | quote }}}
             - name: CP_IDP_CLIENT_SECRET
               valueFrom: {secretKeyRef: {name: {{ include "cp.idpSecret" . }}, key: CP_IDP_CLIENT_SECRET}}
+            {{- end }}
+            {{- with .Values.controlPlane.mail }}
+            {{- if .existingSecret }}
+            - {name: CP_SMTP_HOST, value: {{ .host | quote }}}
+            - {name: CP_SMTP_PORT, value: {{ .port | quote }}}
+            - {name: CP_SMTP_SECURITY, value: {{ .security | quote }}}
+            - {name: CP_MAIL_FROM, value: {{ .from | quote }}}
+            - {name: CP_MAIL_TRANSPORT, value: {{ .transport | quote }}}
+            - {name: CP_CONSOLE_URL, value: {{ .consoleUrl | quote }}}
+            - {name: CP_SUPPORT_EMAIL, value: {{ .supportEmail | quote }}}
+            {{- if .replyTo }}
+            - {name: CP_MAIL_REPLY_TO, value: {{ .replyTo | quote }}}
+            {{- end }}
+            - name: CP_SMTP_USER
+              valueFrom: {secretKeyRef: {name: {{ .existingSecret }}, key: CP_SMTP_USER}}
+            - name: CP_SMTP_PASSWORD
+              valueFrom: {secretKeyRef: {name: {{ .existingSecret }}, key: CP_SMTP_PASSWORD}}
+            - name: CP_SENDPULSE_ID
+              valueFrom: {secretKeyRef: {name: {{ .existingSecret }}, key: CP_SENDPULSE_ID, optional: true}}
+            - name: CP_SENDPULSE_SECRET
+              valueFrom: {secretKeyRef: {name: {{ .existingSecret }}, key: CP_SENDPULSE_SECRET, optional: true}}
+            {{- end }}
             {{- end }}
             {{- if .Values.controlPlane.stripe.existingSecret }}
             - name: CP_STRIPE_KEY
@@ -100,3 +123,4 @@ spec:
       {{- with .Values.controlPlane.affinity }}
       affinity: {{- toYaml . | nindent 8 }}
       {{- end }}
+{{- end }}

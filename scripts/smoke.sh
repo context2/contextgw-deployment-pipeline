@@ -11,5 +11,5 @@ probe() { # service port path
     curl -fsS -o /dev/null -w "$1 %{http_code}\n" "http://$1:$2$3"
 }
 probe contextgw 8080 /cx/v1/health/ready
-probe contextgw-cp 8200 /healthz
+if kubectl -n "$NS" get svc contextgw-cp >/dev/null 2>&1; then probe contextgw-cp 8200 /healthz; else echo 'the control plane is not installed: no sign-in is set yet'; fi
 probe thunderid 8090 /health/readiness

@@ -6,7 +6,7 @@ set -uo pipefail
 
 NS=${1:-saas}
 RELEASE=${2:-contextgw}
-CP=18200 GW=18080 TH=18090 OO=18081
+CP=18200 GW=18080 TH=18090 OO=18081 MP=18025
 pass=0 fail=0 pids=()
 body=$(mktemp)
 
@@ -55,6 +55,7 @@ forward contextgw-cp $CP 8200
 forward contextgw $GW 8080
 forward thunderid $TH 8090
 forward openobserve $OO 5080
+forward mailpit $MP 8025
 wait_for forwards 30 "curl -fsS http://127.0.0.1:$CP/healthz"
 check "the control plane is healthy" "[ \"\$(call GET http://127.0.0.1:$CP/healthz)\" = 200 ]"
 check "the gateway is ready" "[ \"\$(call GET http://127.0.0.1:$GW/cx/v1/health/ready)\" = 200 ]"
@@ -68,7 +69,7 @@ check "OpenObserve is up" "wait_for oo 120 \"[ \\\"\\\$(curl -s -o /dev/null -w 
 section "The control plane manages the gateway"
 check "the bootstrap registered the gateway and it is connected" \
   "wait_for gw 60 \"[ \\\"\\\$(curl -fsS http://127.0.0.1:$CP/api/overview | jq -r '.gateways[0].connected')\\\" = true ]\""
-status=$(call POST "http://127.0.0.1:$CP/api/tenants" -H 'content-type: application/json' -d '{"tenant_id":"acme","name":"Acme","gateway":"eu-1","plan_id":"pro"}')
+status=$(call POST "http://127.0.0.1:$CP/api/tenants" -H 'content-type: application/json' -d '{"tenant_id":"acme","name":"Acme","gateway":"eu-1","plan_id":"pro","email":"billing@acme.example"}')
 check "a tenant is created (HTTP 201)" "[ $status = 201 ] && [ \"\$(json .synced)\" = true ]"
 status=$(call POST "http://127.0.0.1:$CP/api/orgs" -H 'content-type: application/json' -d '{"org_id":"acme-eu","name":"Acme EU","tenant":"acme"}')
 check "an organization is created inside it" "[ $status = 201 ] && [ \"\$(json .parent)\" = acme ]"
@@ -83,6 +84,16 @@ status=$(call POST "http://127.0.0.1:$CP/api/models/upgrade" -H 'content-type: a
 check "a model rollout reaches the tenant" "[ $status = 200 ] && [ \"\$(json .updated)\" = 2 ]"
 check "the gateway lists the modules it can install" "[ \"\$(call GET http://127.0.0.1:$CP/api/gateways/eu-1/plugins)\" = 200 ] && jq -e '.extras|length>0' $body"
 
+section "The control plane sends mail"
+mails() { curl -fsS "http://127.0.0.1:$MP/api/v1/messages"; }
+status=$(call POST "http://127.0.0.1:$CP/api/mail/test" -H 'content-type: application/json' -d '{"template":"welcome","to":"ops@example.com"}')
+check "a test mail is sent" "[ $status = 200 ] && [ \"\$(json .state)\" = sent ]"
+check "the mail catcher received it" "wait_for mail 60 \"mails | jq -e '[.messages[]|select(.Subject==\\\"Your Context Gateway account is ready\\\")]|length>0'\""
+call PATCH "http://127.0.0.1:$CP/api/orgs/eu-1:acme-eu" -H 'content-type: application/json' -d '{"status":"suspended","reason":"an unpaid invoice"}' >/dev/null
+check "suspending an organization mails the tenant's contact" "wait_for susp 60 \"mails | jq -e '[.messages[]|select(.Subject==\\\"Acme EU has been suspended\\\")|select(.To[0].Address==\\\"billing@acme.example\\\")]|length>0'\""
+call PATCH "http://127.0.0.1:$CP/api/orgs/eu-1:acme-eu" -H 'content-type: application/json' -d '{"status":"active"}' >/dev/null
+check "the mail is plain text and HTML, and names no model" "mails | jq -e '.messages|length>0' && id=\$(mails | jq -r '.messages[0].ID') && curl -fsS http://127.0.0.1:$MP/api/v1/message/\$id | jq -e '(.Text|length>0) and (.HTML|length>0) and ((.HTML+.Text)|test(\"jev|embedder|reranker|bge\";\"i\")|not)'"
+
 section "A customer sees none of what runs underneath"
 auth=(-H "Authorization: Bearer $TOKEN")
 status=$(call GET "http://127.0.0.1:$GW/cx/v1/capabilities" "${auth[@]}")
@@ -96,11 +107,11 @@ check "the organizations page names no model" "! grep -qiE 'jev|typesafe|bge|min
 section "The gateway's telemetry reaches OpenObserve"
 OO_BASIC=$(k get secret contextgw-openobserve -o jsonpath='{.data.OPENOBSERVE_BASIC}' | base64 -d)
 check "the gateway sends to OpenObserve" "[ \"\$(k get deploy contextgw -o jsonpath='{.spec.template.spec.containers[0].env[?(@.name==\"OTLP_ENDPOINT\")].value}')\" = http://openobserve:5080/api/default ]"
-if wait_for streams 240 "curl -fsS -u '$OO_BASIC' 'http://127.0.0.1:$OO/api/default/streams?type=traces' | jq -e '.list|length>0'"; then
+if wait_for streams 240 "curl -fsS -H 'Authorization: Basic $OO_BASIC' 'http://127.0.0.1:$OO/api/default/streams?type=traces' | jq -e '.list|length>0'"; then
   ok "a stream of the gateway's telemetry appears in OpenObserve"
 else
   bad "a stream of the gateway's telemetry appears in OpenObserve"
-  for kind in logs traces metrics; do printf -- '--- OpenObserve %s streams: ' "$kind"; curl -s -u "$OO_BASIC" "http://127.0.0.1:$OO/api/default/streams?type=$kind" | head -c 400; echo; done
+  for kind in logs traces metrics; do printf -- '--- OpenObserve %s streams: ' "$kind"; curl -s -H "Authorization: Basic $OO_BASIC" "http://127.0.0.1:$OO/api/default/streams?type=$kind" | head -c 400; echo; done
   echo '--- the gateway pod, telemetry lines'; k logs deploy/contextgw --tail=400 2>&1 | grep -iE 'otel|otlp|collector|telemetry|exporter' | tail -15
   echo '--- OpenObserve log'; k logs statefulset/openobserve --tail=25 2>&1
 fi
@@ -115,7 +126,7 @@ wait_for cp 60 "curl -fsS http://127.0.0.1:$CP/healthz"
 check "the tenant is still there after the control plane restarted" "[ \"\$(call GET http://127.0.0.1:$CP/api/tenants)\" = 200 ] && jq -e '.tenants|map(.tenant_id)|index(\"acme\")!=null' $body"
 k delete pod postgres-0 --wait=true >/dev/null 2>&1
 k rollout status statefulset/postgres --timeout=240s >/dev/null 2>&1
-check "PostgreSQL came back with its data on the local volume" "wait_for pg 120 \"kubectl -n $NS exec postgres-0 -- psql -U postgres -d contextgw_cp -tAc 'select count(*) from cp_state'\""
+check "PostgreSQL came back with its data on the local volume" "wait_for pg 120 \"kubectl -n $NS exec postgres-0 -- psql -U postgres -d contextgw -tAc 'select count(*) from cp_state'\""
 
 section "It scales"
 k patch hpa/contextgw --type merge -p '{"spec":{"minReplicas":2}}' >/dev/null 2>&1

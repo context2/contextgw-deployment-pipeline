@@ -1,0 +1,81 @@
+name: k3s
+# The deployment path on a fresh K3s cluster, as deploy.yml takes it: nothing is installed but K3s itself, with Traefik, the storage
+# provisioner and the metrics server turned off, so the bootstrap has to install them. Images are built from source and imported.
+on:
+  pull_request:
+    paths: ["charts/**", "scripts/**", "ci/**", ".github/workflows/k3s.yml", "versions.env"]
+  push:
+    branches: [main]
+  workflow_dispatch:
+  schedule:
+    - cron: "47 3 * * *"
+permissions:
+  contents: read
+concurrency:
+  group: k3s-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  k3s:
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v4
+      - id: refs
+        run: . versions.env && echo "gateway=$GATEWAY_REF" >> "$GITHUB_OUTPUT" && echo "cp=$CP_REF" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v4
+        with: {repository: context2/contextgw, ref: "${{ steps.refs.outputs.gateway }}", path: src/contextgw}
+      - uses: actions/checkout@v4
+        with: {repository: context2/contextgw-cp, ref: "${{ steps.refs.outputs.cp }}", path: src/contextgw-cp}
+      - uses: docker/setup-buildx-action@v3
+      - name: Build the gateway image
+        uses: docker/build-push-action@v6
+        with:
+          context: src/contextgw
+          load: true
+          tags: contextgw:e2e
+          cache-from: type=gha,scope=gateway
+          cache-to: type=gha,mode=max,scope=gateway
+      - name: Build the control plane image
+        uses: docker/build-push-action@v6
+        with:
+          context: src/contextgw-cp
+          load: true
+          tags: contextgw-cp:e2e
+          cache-from: type=gha,scope=cp
+          cache-to: type=gha,mode=max,scope=cp
+      - uses: azure/setup-helm@v4
+        with: {version: v3.17.1}
+      - name: K3s, with nothing else
+        run: |
+          curl -sfL https://get.k3s.io | INSTALL_K3S_EXEC="--write-kubeconfig-mode 644 --disable traefik --disable local-storage --disable metrics-server" sh -
+          echo "KUBECONFIG=/etc/rancher/k3s/k3s.yaml" >> "$GITHUB_ENV"
+      - name: Import the images
+        run: docker save contextgw:e2e contextgw-cp:e2e | sudo k3s ctr images import -
+      - name: Make the cluster ready
+        env: {ISSUER_KIND: selfsigned}
+        run: scripts/bootstrap-cluster.sh
+      - name: "Run it again, so nothing is made twice"
+        env: {ISSUER_KIND: selfsigned}
+        run: scripts/bootstrap-cluster.sh
+      - name: A mail catcher and the mail login
+        run: |
+          kubectl -n saas apply -f ci/mailpit.yaml
+          kubectl -n saas create secret generic ci-mail --from-literal=CP_SMTP_USER=ci --from-literal=CP_SMTP_PASSWORD=ci
+          kubectl -n saas rollout status deploy/mailpit --timeout=180s
+      - name: Install the chart as a visitor would
+        run: |
+          scripts/deploy-secrets.sh saas "$RUNNER_TEMP/secrets-values.yaml"
+          helm dependency build charts/contextgw
+          helm upgrade --install contextgw charts/contextgw -n saas -f ci/values-k3s.yaml -f "$RUNNER_TEMP/secrets-values.yaml" --atomic --wait --timeout 25m
+      - name: Check
+        run: scripts/k3s-check.sh saas
+      - name: Upgrade in place
+        run: helm upgrade contextgw charts/contextgw -n saas -f ci/values-k3s.yaml -f "$RUNNER_TEMP/secrets-values.yaml" --set-string gateway.podAnnotations.rev=2 --atomic --wait --timeout 15m
+      - name: Check again
+        run: scripts/k3s-check.sh saas
+      - name: What the cluster looks like when something failed
+        if: failure()
+        run: |
+          kubectl get nodes,pods,svc,ingress,certificate,pvc -A -o wide || true
+          kubectl -n saas get events --sort-by=.lastTimestamp | tail -60 || true
+          for p in $(kubectl -n saas get pods -o name); do echo "=== $p"; kubectl -n saas logs "$p" --all-containers --tail=50 || true; done

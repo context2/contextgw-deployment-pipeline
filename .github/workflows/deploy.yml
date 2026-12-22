@@ -1,11 +1,12 @@
 name: deploy
-# Installs or upgrades a released chart on a real cluster, then checks it. Start it by hand.
+# Installs or upgrades the SaaS on a K3s cluster. It makes the cluster ready first (Traefik, local-path storage, metrics, cert-manager and
+# its issuer: whatever is missing), makes the Secrets from the environment's secrets, installs the chart, and checks it.
 on:
   workflow_dispatch:
     inputs:
-      version: {description: "The chart version to deploy, e.g. 0.1.0", required: true}
+      version: {description: "The chart version to deploy, e.g. 0.1.0; local is this checkout's chart", default: local}
       namespace: {description: "Namespace", default: saas}
-      runner: {description: "Runner label (ubuntu-latest, or a self-hosted runner that can reach the cluster)", default: ubuntu-latest}
+      runner: {description: "Runner label: ubuntu-latest, or a self-hosted runner that can reach the cluster", default: ubuntu-latest}
 permissions:
   contents: read
   packages: read
@@ -14,23 +15,82 @@ jobs:
   deploy:
     runs-on: ${{ inputs.runner }}
     environment: production
+    env:
+      # The environment's variables: what is not secret
+      LETSENCRYPT_EMAIL: ${{ vars.LETSENCRYPT_EMAIL }}
+      CP_OIDC_CLIENT_ID: ${{ vars.CP_OIDC_CLIENT_ID }}
+      MAIL_FROM: ${{ vars.MAIL_FROM }}
+      DOMAIN_CONSOLE: ${{ vars.DOMAIN_CONSOLE }}
+      DOMAIN_CONTROL: ${{ vars.DOMAIN_CONTROL }}
+      DOMAIN_THUNDERID: ${{ vars.DOMAIN_THUNDERID }}
+      DOMAIN_OBS: ${{ vars.DOMAIN_OBS }}
+      # The environment's secrets
+      SENDPULSE_SMTP_USER: ${{ secrets.SENDPULSE_SMTP_USER }}
+      SENDPULSE_SMTP_PASSWORD: ${{ secrets.SENDPULSE_SMTP_PASSWORD }}
+      SENDPULSE_API_ID: ${{ secrets.SENDPULSE_API_ID }}
+      SENDPULSE_API_SECRET: ${{ secrets.SENDPULSE_API_SECRET }}
+      CP_OIDC_CLIENT_SECRET: ${{ secrets.CP_OIDC_CLIENT_SECRET }}
+      CP_SESSION_SECRET: ${{ secrets.CP_SESSION_SECRET }}
+      CP_SECRET_KEY: ${{ secrets.CP_SECRET_KEY }}
+      STRIPE_SECRET_KEY: ${{ secrets.STRIPE_SECRET_KEY }}
+      TYPESAFE_API_KEY: ${{ secrets.TYPESAFE_API_KEY }}
+      THUNDER_ADMIN_PASSWORD: ${{ secrets.THUNDER_ADMIN_PASSWORD }}
+      GHCR_USER: ${{ github.actor }}
+      GHCR_TOKEN: ${{ secrets.GHCR_PULL_TOKEN }}
+      NAMESPACE: ${{ inputs.namespace }}
     steps:
       - uses: actions/checkout@v4
       - uses: azure/setup-helm@v4
         with: {version: v3.17.1}
       - uses: azure/setup-kubectl@v4
       - name: The cluster
+        env: {KUBE_CONFIG: "${{ secrets.KUBE_CONFIG }}"}
         run: |
           mkdir -p ~/.kube
-          echo "${{ secrets.KUBE_CONFIG }}" | base64 -d > ~/.kube/config
+          printf '%s' "$KUBE_CONFIG" | base64 -d > ~/.kube/config
           chmod 600 ~/.kube/config
           kubectl get nodes
-      - name: Values
-        run: printf '%s\n' "${{ vars.SAAS_VALUES }}" > values.yaml
+      - name: Make the cluster ready
+        run: scripts/bootstrap-cluster.sh
+      - name: Make the secrets
+        run: scripts/deploy-secrets.sh "$NAMESPACE" "$RUNNER_TEMP/secrets-values.yaml"
       - name: Install or upgrade, and roll back if it does not come up
         run: |
-          echo "${{ secrets.GITHUB_TOKEN }}" | helm registry login ghcr.io -u "${{ github.actor }}" --password-stdin
-          helm upgrade --install contextgw oci://ghcr.io/context2/charts/contextgw --version "${{ inputs.version }}" \
-            -n "${{ inputs.namespace }}" --create-namespace -f values.yaml --atomic --wait --timeout 25m
+          set -euo pipefail
+          sets=()
+          [ -z "$CP_OIDC_CLIENT_ID" ] || sets+=(--set-string "controlPlane.auth.clientId=$CP_OIDC_CLIENT_ID")
+          [ -z "$MAIL_FROM" ] || sets+=(--set-string "controlPlane.mail.from=$MAIL_FROM")
+          [ -z "$DOMAIN_CONSOLE" ] || sets+=(--set-string "domains.console=$DOMAIN_CONSOLE" --set-string "gateway.control.consoleHost=$DOMAIN_CONSOLE" --set-string "controlPlane.mail.consoleUrl=https://$DOMAIN_CONSOLE")
+          [ -z "$DOMAIN_CONTROL" ] || sets+=(--set-string "domains.control=$DOMAIN_CONTROL" --set-string "controlPlane.baseUrl=https://$DOMAIN_CONTROL" --set-string "controlPlane.issuer=$DOMAIN_CONTROL" --set-string "gateway.control.issuer=$DOMAIN_CONTROL")
+          [ -z "$DOMAIN_THUNDERID" ] || sets+=(--set-string "domains.thunderid=$DOMAIN_THUNDERID" --set-string "thunderid.configuration.server.publicUrl=https://$DOMAIN_THUNDERID" --set-string "controlPlane.auth.issuer=https://$DOMAIN_THUNDERID")
+          [ -z "$DOMAIN_OBS" ] || sets+=(--set-string "domains.obs=$DOMAIN_OBS")
+          # The control plane has no sign-in until its ThunderID client exists: until then it is not installed, so it is never open
+          if [ -z "$CP_OIDC_CLIENT_ID" ] || [ -z "$CP_OIDC_CLIENT_SECRET" ] || [ -z "$CP_SESSION_SECRET" ]; then
+            sets+=(--set controlPlane.enabled=false)
+          fi
+          if [ "$VERSION" = local ]; then
+            helm dependency build charts/contextgw
+            chart=charts/contextgw
+          else
+            echo "$GITHUB_TOKEN" | helm registry login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+            chart=oci://ghcr.io/context2/charts/contextgw
+            sets+=(--version "$VERSION")
+          fi
+          helm upgrade --install contextgw "$chart" -n "$NAMESPACE" -f "$RUNNER_TEMP/secrets-values.yaml" "${sets[@]}" \
+            --atomic --wait --timeout 25m
+        env:
+          VERSION: ${{ inputs.version }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       - name: Check
-        run: scripts/smoke.sh "${{ inputs.namespace }}"
+        run: scripts/smoke.sh "$NAMESPACE"
+      - name: What to do next
+        run: |
+          {
+            echo "## Deployed"
+            echo "ThunderID's first admin password:"
+            echo '```'
+            echo "kubectl -n $NAMESPACE get secret thunderid-admin-credentials -o jsonpath='{.data.admin-password}' | base64 -d"
+            echo '```'
+            echo "Then sign in to ThunderID, make the control plane's OpenID client (redirect URI https://<control host>/auth/callback) and a client for"
+            echo "the Users page, and put them in the environment: CP_OIDC_CLIENT_ID (variable), CP_OIDC_CLIENT_SECRET (secret). Run deploy again."
+          } >> "$GITHUB_STEP_SUMMARY"

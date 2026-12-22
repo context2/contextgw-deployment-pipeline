@@ -1,0 +1,31 @@
+{{- if .Values.ingress.enabled }}
+{{- $hosts := list
+  (dict "name" "console" "host" .Values.domains.console "service" "contextgw" "port" .Values.gateway.service.port)
+  (dict "name" "thunderid" "host" .Values.domains.thunderid "service" "thunderid" "port" 8090) }}
+{{- if .Values.controlPlane.enabled }}
+{{- $hosts = append $hosts (dict "name" "control" "host" .Values.domains.control "service" "contextgw-cp" "port" .Values.controlPlane.service.port) }}
+{{- end }}
+{{- if .Values.openobserve.enabled }}
+{{- $hosts = append $hosts (dict "name" "obs" "host" .Values.domains.obs "service" "openobserve" "port" 5080) }}
+{{- end }}
+{{- range $h := $hosts }}
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: contextgw-{{ $h.name }}
+  labels: {app.kubernetes.io/part-of: contextgw}
+  annotations:
+    cert-manager.io/cluster-issuer: {{ $.Values.ingress.clusterIssuer }}
+spec:
+  ingressClassName: {{ $.Values.ingress.className }}
+  tls:
+    - hosts: [{{ $h.host }}]
+      secretName: contextgw-{{ $h.name }}-tls
+  rules:
+    - host: {{ $h.host }}
+      http:
+        paths:
+          - {path: /, pathType: Prefix, backend: {service: {name: {{ $h.service }}, port: {number: {{ $h.port }}}}}}
+{{- end }}
+{{- end }}

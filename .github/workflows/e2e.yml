@@ -61,10 +61,16 @@ jobs:
           config: ci/kind.yaml
       - name: Load the images
         run: kind load docker-image contextgw:e2e contextgw-cp:e2e --name saas
+      - name: A mail catcher and the mail login the control plane uses
+        run: |
+          kubectl create namespace saas
+          kubectl -n saas apply -f ci/mailpit.yaml
+          kubectl -n saas create secret generic ci-mail --from-literal=CP_SMTP_USER=ci --from-literal=CP_SMTP_PASSWORD=ci
+          kubectl -n saas rollout status deploy/mailpit --timeout=180s
       - name: Install
         run: |
           helm dependency build charts/contextgw
-          helm install contextgw charts/contextgw -n saas --create-namespace -f ci/values-e2e.yaml --wait --timeout 25m
+          helm install contextgw charts/contextgw -n saas -f ci/values-e2e.yaml --wait --timeout 25m
       - name: Test
         run: scripts/e2e.sh saas contextgw
       - name: What the cluster looks like when something failed

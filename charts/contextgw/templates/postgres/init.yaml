@@ -14,10 +14,8 @@ data:
     set -euo pipefail
     psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname postgres <<SQL
     CREATE ROLE contextgw LOGIN PASSWORD '${CONTEXTGW_PASSWORD}';
-    CREATE ROLE contextgw_cp LOGIN PASSWORD '${CP_PASSWORD}';
     CREATE ROLE thunder LOGIN PASSWORD '${THUNDER_PASSWORD}';
     CREATE DATABASE contextgw OWNER contextgw;
-    CREATE DATABASE contextgw_cp OWNER contextgw_cp;
     {{- range .Values.postgres.thunderDatabases }}
     CREATE DATABASE {{ . }} OWNER thunder;
     {{- end }}

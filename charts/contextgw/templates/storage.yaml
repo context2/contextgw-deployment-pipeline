@@ -1,5 +1,6 @@
 {{- $s := .Values.storage }}
 {{- $ns := .Release.Namespace }}
+{{- if eq $s.mode "static" }}
 {{- if $s.createClass }}
 apiVersion: storage.k8s.io/v1
 kind: StorageClass
@@ -81,4 +82,5 @@ spec:
       volumes:
         - name: host
           hostPath: {path: {{ $s.basePath | quote }}, type: DirectoryOrCreate}
+{{- end }}
 {{- end }}

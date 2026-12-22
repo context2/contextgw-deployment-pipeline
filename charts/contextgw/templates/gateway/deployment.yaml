@@ -38,6 +38,12 @@ spec:
           imagePullPolicy: {{ .Values.gateway.image.pullPolicy }}
           ports:
             - {name: http, containerPort: 8080}
+          {{- with .Values.gateway.extraEnvFrom }}
+          envFrom:
+            {{- range . }}
+            - secretRef: {name: {{ . }}, optional: true}
+            {{- end }}
+          {{- end }}
           env:
             - name: DB_DSN
               valueFrom: {secretKeyRef: {name: {{ include "contextgw.dbSecret" . }}, key: {{ .Values.gateway.database.key }}}}
