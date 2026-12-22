@@ -23,7 +23,7 @@ metadata:
 data:
   {{- range $name := list "configdb" "entitydb" "runtime_persistent" "runtime_transient" }}
   {{ $name }}.sql: |
-{{ $.Files.Get (printf "files/thunderid/%s.sql" $name) | indent 4 }}
+{{ $.Files.Get (printf "files/thunder/%s.sql" $name) | indent 4 }}
   {{- end }}
 ---
 apiVersion: batch/v1

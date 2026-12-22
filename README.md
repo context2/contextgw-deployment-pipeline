@@ -74,4 +74,4 @@ The full walkthrough is in [GUIDE.md](GUIDE.md).
 
 Proprietary: all rights reserved by CXT2.
 
-The ThunderID schema scripts in `charts/saas/files/thunderid` are from [thunder-id/thunderid](https://github.com/thunder-id/thunderid) (Apache 2.0).
+The ThunderID schema scripts in `charts/saas/files/thunder` are from [thunder-id/thunderid](https://github.com/thunder-id/thunderid) (Apache 2.0).
