@@ -42,7 +42,7 @@ bootstrap:
 
 # The gateway
 gateway:
-  image: {repository: ghcr.io/context2/saas/contextgw, tag: "", pullPolicy: IfNotPresent}
+  image: {repository: ghcr.io/context2/contextgw, tag: "0.10.0", pullPolicy: IfNotPresent}
   imagePullSecrets: []
   replicaCount: 1
   autoscaling: {enabled: true, minReplicas: 1, maxReplicas: 4, targetCPUUtilizationPercentage: 70}
@@ -69,7 +69,7 @@ gateway:
 # The control plane. The deploy turns it off until its sign-in (a ThunderID client) is set, so it is never open without one.
 controlPlane:
   enabled: true
-  image: {repository: ghcr.io/context2/saas/contextgw-cp, tag: "", pullPolicy: IfNotPresent}
+  image: {repository: ghcr.io/context2/contextgw-cp, tag: "0.1.0", pullPolicy: IfNotPresent}
   imagePullSecrets: []
   replicaCount: 1
   service: {port: 8200}
