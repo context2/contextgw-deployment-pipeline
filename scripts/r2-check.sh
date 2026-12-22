@@ -14,6 +14,8 @@ check() { if eval "$2" >/dev/null 2>&1; then ok "$1"; else bad "$1: $2"; fi; }
 section() { printf '\n== %s\n' "$1"; }
 k() { kubectl -n "$NS" "$@"; }
 s3() { aws --endpoint-url "$S3_ENDPOINT" s3 "$@"; }
+# how many keys under a path match a pattern; counted, since grep -q would cut the listing short and fail it under pipefail
+keys() { s3 ls "s3://$BUCKET/$1" --recursive | grep -Ec "${2:-.}"; }
 psqlc() { k exec postgres-0 -c postgres -- psql -U postgres -d contextgw -v ON_ERROR_STOP=1 -tAc "$1"; }
 ok200() { [ "$(curl -ksS -o /dev/null -w '%{http_code}' --resolve "$1:443:127.0.0.1" "https://$1$2" 2>/dev/null)" = 200 ]; }
 wait_for() { for _ in $(seq 1 "$(($1 / 3))"); do eval "$2" >/dev/null 2>&1 && return 0; sleep 3; done; return 1; }
@@ -32,7 +34,7 @@ check "PostgreSQL's data directory is a FUSE mount" "k exec postgres-0 -c postgr
 section "The pods"
 check "postgres-0 is ready" "k wait --for=condition=Ready pod/postgres-0 --timeout=300s"
 check "the gateway is ready" "k rollout status deploy/contextgw --timeout=300s"
-check "ThunderID is ready" "k rollout status deploy/thunderid --timeout=300s"
+check "ThunderID is ready" "k rollout status deploy/thunderid-deployment --timeout=300s"
 check "OpenObserve is ready" "k rollout status sts/openobserve --timeout=300s"
 check "the control plane is ready" "k rollout status deploy/contextgw-cp --timeout=300s"
 check "console.cxt2.xyz reaches the gateway" "wait_for 120 'ok200 console.cxt2.xyz /cx/v1/health/ready'"
@@ -50,10 +52,12 @@ check "no fsync, rename or PANIC error in PostgreSQL's log" "! k logs postgres-0
 
 section "The files are in the bucket"
 for prefix in postgres gateway openobserve thunderid-certs thunderid-secrets; do
-  check "objects under $prefix/" "s3 ls s3://$BUCKET/$prefix/ --recursive | grep -q ."
+  check "objects under $prefix/" "[ \"\$(keys $prefix/)\" -gt 0 ]"
 done
-check "PostgreSQL's PG_VERSION is in the bucket" "s3 ls s3://$BUCKET/postgres/pgdata/PG_VERSION | grep -q PG_VERSION"
-check "its WAL is in the bucket" "s3 ls s3://$BUCKET/postgres/pgdata/pg_wal/ | grep -Eq '[0-9A-F]{24}'"
+check "PostgreSQL's PG_VERSION is in the bucket" "[ \"\$(keys postgres/pgdata/PG_VERSION)\" = 1 ]"
+check "its WAL is in the bucket" "[ \"\$(keys postgres/pgdata/pg_wal/ '[0-9A-F]{24}$')\" -gt 0 ]"
+check "ThunderID's keys are in the bucket" "[ \"\$(keys thunderid-certs/ '\\.key$')\" -gt 0 ]"
+check "ThunderID's direct auth secret is in the bucket" "[ \"\$(keys thunderid-secrets/ 'direct_auth_secret$')\" = 1 ]"
 for prefix in postgres gateway openobserve thunderid-certs thunderid-secrets; do
   printf '  %-18s %s\n' "$prefix/" "$(s3 ls "s3://$BUCKET/$prefix/" --recursive --summarize | grep -E 'Total (Objects|Size)' | tr -s ' ' | tr '\n' ' ')"
 done
