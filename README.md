@@ -44,7 +44,7 @@ ThunderID's first admin password.
 
 The gateway's data volume goes to R2 when the R2 secrets are set: it is shared by every replica (`ReadWriteMany`). PostgreSQL, OpenObserve
 and ThunderID's keys stay on `local-path`: they need a real file system (locks, `fsync`), which an object store mounted through FUSE does not
-give, and putting a database there loses data. For a database off the node, use `DATABASE_DSN`. The R2 token needs Object Read & Write on the bucket.
+give, and putting a database there loses data. For a database off the node, use `DB_DSN`. The R2 token needs Object Read & Write on the bucket.
 
 ## Deploy
 
@@ -61,7 +61,7 @@ The `deploy` workflow does the rest on a K3s cluster you reach with a kubeconfig
 | `TYPESAFE_API_KEY` | Optional: the gateway's intelligence provider |
 | `THUNDER_ADMIN_PASSWORD` | Optional: ThunderID's first admin password (else it is generated) |
 | `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_ACCOUNT_ID` | Optional: Cloudflare R2 for the gateway's data volume. Deploy installs the S3 CSI driver and the storage class `r2` |
-| `DATABASE_DSN` | The PostgreSQL (with pgvector) the gateway and the control plane share, e.g. `postgresql://user:pass@host:5432/contextgw`. The control plane has no DSN of its own: it always uses the gateway's. A plain `helm install` without it runs PostgreSQL in the cluster and makes the DSN itself |
+| `DB_DSN` | The PostgreSQL (with pgvector) the gateway and the control plane share, e.g. `postgresql://user:pass@host:5432/contextgw`. The control plane has no DSN of its own: it always uses the gateway's. A plain `helm install` without it runs PostgreSQL in the cluster and makes the DSN itself |
 | `GHCR_PULL_TOKEN` | Optional: to pull private images |
 
 | Variable | What for |

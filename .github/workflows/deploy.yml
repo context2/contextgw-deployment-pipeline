@@ -39,7 +39,7 @@ jobs:
       R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
       R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
       R2_BUCKET: ${{ vars.R2_BUCKET }}
-      DATABASE_DSN: ${{ secrets.DATABASE_DSN }}
+      DB_DSN: ${{ secrets.DB_DSN }}
       GHCR_USER: ${{ github.actor }}
       GHCR_TOKEN: ${{ secrets.GHCR_PULL_TOKEN }}
       NAMESPACE: ${{ inputs.namespace }}
@@ -58,7 +58,7 @@ jobs:
       - name: Make the cluster ready
         run: scripts/bootstrap-cluster.sh
       - name: The database DSN is needed, and both services use it
-        run: test -n "$DATABASE_DSN" || { echo "set the secret DATABASE_DSN: the gateway and the control plane share one database" >&2; exit 1; }
+        run: test -n "$DB_DSN" || { echo "set the secret DB_DSN: the gateway and the control plane share one database" >&2; exit 1; }
       - name: Make the secrets
         run: scripts/deploy-secrets.sh "$NAMESPACE" "$RUNNER_TEMP/secrets-values.yaml"
       - name: Install or upgrade, and roll back if it does not come up

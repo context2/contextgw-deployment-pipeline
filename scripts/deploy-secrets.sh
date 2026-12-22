@@ -11,7 +11,7 @@
 #   TYPESAFE_API_KEY                                  the gateway's intelligence provider
 #   THUNDER_ADMIN_PASSWORD                            ThunderID's first admin password (otherwise it is generated)
 #   R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, R2_ACCOUNT_ID   Cloudflare R2: the gateway's data volume lives there (storage class r2)
-#   DATABASE_DSN                                      the PostgreSQL (with pgvector) both the gateway and the control plane use: one DSN for both
+#   DB_DSN                                      the PostgreSQL (with pgvector) both the gateway and the control plane use: one DSN for both
 #   GHCR_USER, GHCR_TOKEN                             to pull private images from ghcr.io
 set -euo pipefail
 
@@ -57,7 +57,7 @@ if [ -n "${R2_ACCESS_KEY_ID:-}" ] && [ -n "${R2_SECRET_ACCESS_KEY:-}" ] && [ -n 
   # the gateway's files go to R2, shared by every replica; PostgreSQL and OpenObserve need a real file system and stay on local-path
   printf 'gateway:\n  persistence: {storageClass: r2, accessMode: ReadWriteMany}\n' >> "$OUT"
 fi
-if gateway_dsn=${DATABASE_DSN:-} && [ -n "$gateway_dsn" ]; then
+if gateway_dsn=${DB_DSN:-} && [ -n "$gateway_dsn" ]; then
   kubectl -n "$NS" create secret generic contextgw-external-db --from-literal=gateway-dsn="$gateway_dsn" --dry-run=client -o yaml | kubectl apply -f - >/dev/null
   echo "secret contextgw-external-db"
   printf 'gateway:\n  database: {existingSecret: contextgw-external-db}\n' >> "$OUT"
