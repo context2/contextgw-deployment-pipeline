@@ -6,6 +6,7 @@
 #   SENDPULSE_SMTP_USER, SENDPULSE_SMTP_PASSWORD      mail over SendPulse SMTP
 #   SENDPULSE_API_ID, SENDPULSE_API_SECRET            optional: the REST API, for the api transport and delivery status
 #   CP_OIDC_CLIENT_SECRET, CP_SESSION_SECRET          the control plane's sign-in (ThunderID)
+#   CP_IDP_CLIENT_SECRET                              the control plane's ThunderID client for the Users page (client credentials)
 #   CP_SECRET_KEY                                     a Fernet key that encrypts the gateways' secrets at rest
 #   STRIPE_SECRET_KEY                                 invoices in Stripe
 #   TYPESAFE_API_KEY                                  the gateway's intelligence provider
@@ -39,6 +40,9 @@ if SENDPULSE_SMTP_USER_set=${SENDPULSE_SMTP_USER:-} && [ -n "$SENDPULSE_SMTP_USE
 fi
 if secret contextgw-cp-auth CP_OIDC_CLIENT_SECRET CP_SESSION_SECRET; then
   printf 'controlPlane:\n  auth: {disabled: false, existingSecret: contextgw-cp-auth}\n' >> "$OUT"
+fi
+if secret contextgw-cp-idp CP_IDP_CLIENT_SECRET; then
+  printf 'controlPlane:\n  idp: {existingSecret: contextgw-cp-idp}\n' >> "$OUT"
 fi
 if secret contextgw-cp-encryption CP_SECRET_KEY; then
   printf 'controlPlane:\n  encryption: {existingSecret: contextgw-cp-encryption}\n' >> "$OUT"

@@ -40,6 +40,8 @@ repository. The release builds the gateway image with every marketplace module i
 The secrets are made on the first install and kept: `contextgw-db` and `contextgw-control`. The install prints how to read them, and
 ThunderID's first admin password.
 
+The full walkthrough, from an empty server to signed in, is in [GUIDE.md](GUIDE.md).
+
 ## Storage
 
 The gateway's data volume goes to R2 when the R2 secrets are set: it is shared by every replica (`ReadWriteMany`). PostgreSQL, OpenObserve
@@ -60,6 +62,8 @@ The `deploy` workflow does the rest on a K3s cluster you reach with a kubeconfig
 | `STRIPE_SECRET_KEY` | Optional: invoices in Stripe |
 | `TYPESAFE_API_KEY` | Optional: the gateway's intelligence provider |
 | `THUNDER_ADMIN_PASSWORD` | Optional: ThunderID's first admin password (else it is generated) |
+| `GOOGLE_WEBHOOK` | A Google Chat space's webhook: deploy sends the logins (ThunderID, OpenObserve, the control secret) there |
+| `CP_IDP_CLIENT_SECRET` | The control plane's ThunderID client for the Users page; its id is the variable `CP_IDP_CLIENT_ID` |
 | `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_ACCOUNT_ID` | Optional: Cloudflare R2 for the gateway's data volume. Deploy installs the S3 CSI driver and the storage class `r2` |
 | `DB_DSN` | The PostgreSQL (with pgvector) the gateway and the control plane share, e.g. `postgresql://user:pass@host:5432/contextgw`. The control plane has no DSN of its own: it always uses the gateway's. A plain `helm install` without it runs PostgreSQL in the cluster and makes the DSN itself |
 | `GHCR_PULL_TOKEN` | Optional: to pull private images |

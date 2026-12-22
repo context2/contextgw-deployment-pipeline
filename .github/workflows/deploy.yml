@@ -19,6 +19,7 @@ jobs:
       # The environment's variables: what is not secret
       LETSENCRYPT_EMAIL: ${{ vars.LETSENCRYPT_EMAIL }}
       CP_OIDC_CLIENT_ID: ${{ vars.CP_OIDC_CLIENT_ID }}
+      CP_IDP_CLIENT_ID: ${{ vars.CP_IDP_CLIENT_ID }}
       MAIL_FROM: ${{ vars.MAIL_FROM }}
       DOMAIN_CONSOLE: ${{ vars.DOMAIN_CONSOLE }}
       DOMAIN_CONTROL: ${{ vars.DOMAIN_CONTROL }}
@@ -32,6 +33,7 @@ jobs:
       CP_OIDC_CLIENT_SECRET: ${{ secrets.CP_OIDC_CLIENT_SECRET }}
       CP_SESSION_SECRET: ${{ secrets.CP_SESSION_SECRET }}
       CP_SECRET_KEY: ${{ secrets.CP_SECRET_KEY }}
+      CP_IDP_CLIENT_SECRET: ${{ secrets.CP_IDP_CLIENT_SECRET }}
       STRIPE_SECRET_KEY: ${{ secrets.STRIPE_SECRET_KEY }}
       TYPESAFE_API_KEY: ${{ secrets.TYPESAFE_API_KEY }}
       THUNDER_ADMIN_PASSWORD: ${{ secrets.THUNDER_ADMIN_PASSWORD }}
@@ -40,6 +42,7 @@ jobs:
       R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
       R2_BUCKET: ${{ vars.R2_BUCKET }}
       DB_DSN: ${{ secrets.DB_DSN }}
+      GOOGLE_WEBHOOK: ${{ secrets.GOOGLE_WEBHOOK }}
       GHCR_USER: ${{ github.actor }}
       GHCR_TOKEN: ${{ secrets.GHCR_PULL_TOKEN }}
       NAMESPACE: ${{ inputs.namespace }}
@@ -67,6 +70,7 @@ jobs:
           set -euo pipefail
           sets=()
           [ -z "$CP_OIDC_CLIENT_ID" ] || sets+=(--set-string "controlPlane.auth.clientId=$CP_OIDC_CLIENT_ID")
+          [ -z "$CP_IDP_CLIENT_ID" ] || sets+=(--set-string "controlPlane.idp.clientId=$CP_IDP_CLIENT_ID")
           [ -z "$MAIL_FROM" ] || sets+=(--set-string "controlPlane.mail.from=$MAIL_FROM")
           [ -z "$DOMAIN_CONSOLE" ] || sets+=(--set-string "domains.console=$DOMAIN_CONSOLE" --set-string "gateway.control.consoleHost=$DOMAIN_CONSOLE" --set-string "controlPlane.mail.consoleUrl=https://$DOMAIN_CONSOLE")
           [ -z "$DOMAIN_CONTROL" ] || sets+=(--set-string "domains.control=$DOMAIN_CONTROL" --set-string "controlPlane.baseUrl=https://$DOMAIN_CONTROL" --set-string "controlPlane.issuer=$DOMAIN_CONTROL" --set-string "gateway.control.issuer=$DOMAIN_CONTROL")
@@ -91,6 +95,8 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       - name: Check
         run: scripts/smoke.sh "$NAMESPACE"
+      - name: Send the logins to the chat space
+        run: scripts/notify-credentials.sh "$NAMESPACE"
       - name: What to do next
         run: |
           {
