@@ -69,8 +69,8 @@ jobs:
           kubectl -n saas rollout status deploy/mailpit --timeout=180s
       - name: Install
         run: |
-          helm dependency build charts/contextgw
-          helm install contextgw charts/contextgw -n saas -f ci/values-e2e.yaml --wait --timeout 25m
+          helm dependency build charts/saas
+          helm install contextgw charts/saas -n saas -f ci/values-e2e.yaml --wait --timeout 25m
       - name: Test
         run: scripts/e2e.sh saas contextgw
       - name: What the cluster looks like when something failed

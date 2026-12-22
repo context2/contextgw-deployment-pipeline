@@ -1,0 +1,123 @@
+name: r2
+# R2 mode on a fresh K3s cluster: every volume is a prefix in one bucket, mounted with GeeseFS by the S3 CSI driver.
+# MinIO, built from its last source release, stands in for R2 on this VM; the driver, the mounts and PostgreSQL are the real ones.
+on:
+  pull_request:
+    paths: ["charts/**", "scripts/**", "ci/**", ".github/workflows/r2.yml", "versions.env"]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: r2-${{ github.ref }}
+  cancel-in-progress: true
+env:
+  MINIO_VERSION: RELEASE.2025-10-15T17-29-55Z
+  R2_ACCESS_KEY_ID: ci-r2-access
+  R2_SECRET_ACCESS_KEY: ci-r2-secret-key
+  R2_ACCOUNT_ID: ci
+  R2_BUCKET: contextgw
+  R2_REGION: us-east-1
+  AWS_ACCESS_KEY_ID: ci-r2-access
+  AWS_SECRET_ACCESS_KEY: ci-r2-secret-key
+  AWS_DEFAULT_REGION: us-east-1
+jobs:
+  r2:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - id: refs
+        run: . versions.env && echo "gateway=$GATEWAY_REF" >> "$GITHUB_OUTPUT" && echo "cp=$CP_REF" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v4
+        with: {repository: context2/contextgw, ref: "${{ steps.refs.outputs.gateway }}", path: src/contextgw}
+      - uses: actions/checkout@v4
+        with: {repository: context2/contextgw-cp, ref: "${{ steps.refs.outputs.cp }}", path: src/contextgw-cp}
+      - uses: docker/setup-buildx-action@v3
+      - name: Build the gateway image
+        uses: docker/build-push-action@v6
+        with:
+          context: src/contextgw
+          load: true
+          tags: contextgw:e2e
+          cache-from: type=gha,scope=gateway
+          cache-to: type=gha,mode=max,scope=gateway
+      - name: Build the control plane image
+        uses: docker/build-push-action@v6
+        with:
+          context: src/contextgw-cp
+          load: true
+          tags: contextgw-cp:e2e
+          cache-from: type=gha,scope=cp
+          cache-to: type=gha,mode=max,scope=cp
+      - uses: azure/setup-helm@v4
+        with: {version: v3.17.1}
+      - id: minio-cache
+        uses: actions/cache@v4
+        with: {path: "${{ runner.temp }}/bin/minio", key: "minio-${{ env.MINIO_VERSION }}"}
+      - if: steps.minio-cache.outputs.cache-hit != 'true'
+        uses: actions/setup-go@v5
+        with: {go-version: "1.24", cache: false}
+      - name: Build MinIO (its images are no longer published)
+        if: steps.minio-cache.outputs.cache-hit != 'true'
+        run: GOBIN="$RUNNER_TEMP/bin" go install "github.com/minio/minio@$MINIO_VERSION"
+      - name: MinIO with the bucket, on the VM's address so both the pods and the host mounts reach it
+        run: |
+          ip=$(ip -4 route get 1.1.1.1 | awk '{for (i = 1; i < NF; i++) if ($i == "src") print $(i + 1)}')
+          echo "S3_ENDPOINT=http://$ip:9000" >> "$GITHUB_ENV"
+          echo "R2_ENDPOINT=http://$ip:9000" >> "$GITHUB_ENV"
+          mkdir -p "$RUNNER_TEMP/minio"
+          MINIO_ROOT_USER=$R2_ACCESS_KEY_ID MINIO_ROOT_PASSWORD=$R2_SECRET_ACCESS_KEY nohup "$RUNNER_TEMP/bin/minio" server "$RUNNER_TEMP/minio" --address :9000 > "$RUNNER_TEMP/minio.log" 2>&1 &
+          for _ in $(seq 1 30); do curl -fs "http://$ip:9000/minio/health/live" && break; sleep 1; done
+          aws --endpoint-url "http://$ip:9000" s3 mb "s3://$R2_BUCKET"
+      - name: K3s, with nothing else
+        run: |
+          curl -sfL https://get.k3s.io | INSTALL_K3S_EXEC="--write-kubeconfig-mode 644 --disable traefik --disable local-storage --disable metrics-server" sh -
+          echo "KUBECONFIG=/etc/rancher/k3s/k3s.yaml" >> "$GITHUB_ENV"
+      - name: Import the images
+        run: docker save contextgw:e2e contextgw-cp:e2e | sudo k3s ctr images import -
+      - name: Make the cluster ready, with the S3 CSI driver on the stand-in
+        env: {ISSUER_KIND: selfsigned}
+        run: scripts/bootstrap-cluster.sh
+      - name: A mail catcher and the mail login
+        run: |
+          kubectl -n saas apply -f ci/mailpit.yaml
+          kubectl -n saas create secret generic ci-mail --from-literal=CP_SMTP_USER=ci --from-literal=CP_SMTP_PASSWORD=ci
+          kubectl -n saas rollout status deploy/mailpit --timeout=180s
+      - name: Install the chart in R2 mode
+        run: |
+          scripts/deploy-secrets.sh saas "$RUNNER_TEMP/secrets-values.yaml"
+          grep -q 'r2: {enabled: true' "$RUNNER_TEMP/secrets-values.yaml"
+          helm dependency build charts/saas
+          start=$(date +%s)
+          helm upgrade --install contextgw charts/saas -n saas -f ci/values-k3s.yaml -f "$RUNNER_TEMP/secrets-values.yaml" --wait --timeout 30m
+          echo "install took $(( $(date +%s) - start ))s" | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Check
+        run: scripts/r2-check.sh saas first | tee -a "$RUNNER_TEMP/check.txt"; exit "${PIPESTATUS[0]}"
+      - name: Delete postgres-0 and check that it comes back with its data
+        run: |
+          start=$(date +%s)
+          kubectl -n saas delete pod postgres-0 --wait=true --timeout=180s
+          kubectl -n saas wait --for=condition=Ready pod/postgres-0 --timeout=600s
+          echo "postgres-0 deleted and ready again in $(( $(date +%s) - start ))s" | tee -a "$GITHUB_STEP_SUMMARY"
+          scripts/r2-check.sh saas again | tee -a "$RUNNER_TEMP/check.txt"; exit "${PIPESTATUS[0]}"
+      - name: Upgrade in place and check again
+        run: |
+          helm upgrade contextgw charts/saas -n saas -f ci/values-k3s.yaml -f "$RUNNER_TEMP/secrets-values.yaml" --set-string gateway.podAnnotations.rev=2 --wait --timeout 15m
+          scripts/r2-check.sh saas again | tee -a "$RUNNER_TEMP/check.txt"; exit "${PIPESTATUS[0]}"
+      - name: Measure PostgreSQL on the bucket against the node's disk
+        run: |
+          { echo '```'; scripts/r2-bench.sh saas; echo '```'; } | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: The checks in the summary
+        if: always()
+        run: '[ ! -f "$RUNNER_TEMP/check.txt" ] || { echo "\`\`\`"; cat "$RUNNER_TEMP/check.txt"; echo "\`\`\`"; } >> "$GITHUB_STEP_SUMMARY"'
+      - name: What the cluster looks like when something failed
+        if: failure()
+        run: |
+          kubectl get nodes,pods,svc,pvc,pv -A -o wide || true
+          kubectl -n saas get events --sort-by=.lastTimestamp | tail -80 || true
+          for p in $(kubectl -n saas get pods -o name); do echo "=== $p"; kubectl -n saas logs "$p" --all-containers --tail=80 || true; done
+          kubectl -n saas describe pod postgres-0 || true
+          kubectl -n kube-system logs -l app=csi-s3 --all-containers --tail=120 || true
+          sudo journalctl --no-pager -u 'geesefs*' | tail -150 || true
+          aws --endpoint-url "$S3_ENDPOINT" s3 ls "s3://$R2_BUCKET/" --recursive | head -80 || true
+          tail -50 "$RUNNER_TEMP/minio.log" || true

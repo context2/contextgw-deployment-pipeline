@@ -21,7 +21,8 @@
 - A K3s server: 2 vCPU and 4 GB minimum, 4 vCPU and 8 GB recommended.
 - Four DNS `A` records to the server: `console`, `control`, `thunderid`, `obs` under `cxt2.xyz`.
 - Ports 80 and 443 open.
-- `DB_DSN` (optional): leave empty to use the PostgreSQL in the cluster (postgres-0, database contextgw, kept on its volume); or a DSN such as `postgresql://user:pass@host:5432/contextgw` (needs pgvector).
+- `DB_DSN` (optional): leave empty to use the PostgreSQL in the cluster (postgres-0, database contextgw, kept on its volume, on R2 when R2 is set); or a DSN such as `postgresql://user:pass@host:5432/contextgw` (needs pgvector).
+- R2 (optional): with the R2 secrets set, all data lives in the bucket under `postgres/`, `gateway/`, `openobserve/`, `thunder/certs/` and `thunder/secrets/`, none on the node's disk. The R2 token needs Object Read & Write on the bucket.
 
 **2. Secrets and variables**
 
@@ -65,12 +66,12 @@ The full walkthrough is in [GUIDE.md](GUIDE.md).
 
 ## Release
 
-1. Bump `version` in `charts/contextgw/Chart.yaml` and merge.
+1. Bump `version` in `charts/saas/Chart.yaml` and merge.
 2. Tag it: `git tag vX.Y.Z && git push origin vX.Y.Z`.
-3. The tag publishes the chart to `oci://ghcr.io/context2/charts/contextgw`.
+3. The tag publishes the chart to `oci://ghcr.io/context2/charts/saas`.
 
 ## License
 
 Proprietary: all rights reserved by CXT2.
 
-The ThunderID schema scripts in `charts/contextgw/files/thunderid` are from [thunder-id/thunderid](https://github.com/thunder-id/thunderid) (Apache 2.0).
+The ThunderID schema scripts in `charts/saas/files/thunderid` are from [thunder-id/thunderid](https://github.com/thunder-id/thunderid) (Apache 2.0).

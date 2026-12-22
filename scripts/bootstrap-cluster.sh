@@ -9,6 +9,7 @@
 #   NAMESPACE           the SaaS namespace (default saas)
 #   R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, R2_ACCOUNT_ID   Cloudflare R2: installs the S3 CSI driver and the storage class r2
 #   R2_BUCKET           the bucket the volumes live in (default contextgw); every volume gets its own prefix in it
+#   R2_ENDPOINT, R2_REGION   default R2's endpoint for R2_ACCOUNT_ID and region auto; the CI test points them at a local S3
 set -euo pipefail
 
 ISSUER=${CLUSTER_ISSUER:-letsencrypt}
@@ -69,8 +70,8 @@ secret:
   name: csi-s3-secret
   accessKey: "${R2_ACCESS_KEY_ID}"
   secretKey: "${R2_SECRET_ACCESS_KEY}"
-  endpoint: "https://${R2_ACCOUNT_ID}.r2.cloudflarestorage.com"
-  region: auto
+  endpoint: "${R2_ENDPOINT:-https://${R2_ACCOUNT_ID}.r2.cloudflarestorage.com}"
+  region: "${R2_REGION:-auto}"
 YAML
   helm upgrade --install csi-s3 yandex-s3/csi-s3 --version "$CSI_S3_VERSION" -n kube-system -f "$values" --wait --timeout 5m
   kubectl get storageclass r2

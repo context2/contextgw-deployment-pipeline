@@ -33,14 +33,15 @@ local-path provisioner, metrics-server, cert-manager and the issuer `letsencrypt
 **DNS:** four `A` records to the server's public address: `console`, `control`, `thunderid` and `obs` under `cxt2.xyz`. Make them
 before the first deploy; certificates are not issued until they resolve.
 
-**A PostgreSQL (optional)** for `DB_DSN`: leave empty to use the PostgreSQL in the cluster (postgres-0, database contextgw, kept on its volume); or a DSN such as `postgresql://user:pass@host:5432/contextgw` (needs pgvector). A managed one keeps the data if the cluster is lost.
+**A PostgreSQL (optional)** for `DB_DSN`: leave empty to use the PostgreSQL in the cluster (postgres-0, database contextgw, kept on its volume, on R2 when R2 is set); or a DSN such as `postgresql://user:pass@host:5432/contextgw` (needs pgvector). A managed one keeps the data if the cluster is lost.
 
 **A Google Chat space** with an incoming webhook, for the logins.
 
-**Cloudflare R2 (optional):** a bucket (for example `contextgw`) and an API token with Object Read & Write on it. The gateway's data
-volume then lives there, shared by all replicas. PostgreSQL and OpenObserve stay on the node's disk.
+**Cloudflare R2 (optional):** a bucket (for example `contextgw`) and an API token with Object Read & Write on it. With the R2 secrets
+set, all data lives in the bucket, nothing on the node's disk: `postgres/`, `gateway/`, `openobserve/`, `thunder/certs/` and
+`thunder/secrets/`. Turning R2 on for a release that already has data needs a fresh install; the data is not copied.
 
-**Images and chart:** `ghcr.io/context2/contextgw`, `ghcr.io/context2/contextgw-cp` and `oci://ghcr.io/context2/charts/contextgw`.
+**Images and chart:** `ghcr.io/context2/contextgw`, `ghcr.io/context2/contextgw-cp` and `oci://ghcr.io/context2/charts/saas`.
 Make the three packages public, or set `GHCR_PULL_TOKEN` (a token with `read:packages`).
 
 ## GitHub setup
@@ -55,8 +56,8 @@ In Settings, Environments, make an environment named `production` and add these.
 | `GOOGLE_WEBHOOK` | yes | Chat space webhook URL |
 | `RESEND_API_KEY` | yes | Resend API key (Resend, API Keys) |
 | `CP_SECRET_KEY` | yes | Fernet key (see below) |
-| `DB_DSN` | no | Leave empty to use the PostgreSQL in the cluster (postgres-0, database contextgw, kept on its volume); or a DSN such as `postgresql://user:pass@host:5432/contextgw` (needs pgvector) |
-| `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_ACCOUNT_ID` | no | R2 gateway volume |
+| `DB_DSN` | no | Empty: postgres-0 in the cluster (see above) |
+| `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_ACCOUNT_ID` | no | All data in the R2 bucket |
 | `STRIPE_SECRET_KEY` | no | Stripe invoices |
 | `TYPESAFE_API_KEY` | no | The gateway's AI provider key |
 | `THUNDER_ADMIN_PASSWORD` | no | Else generated |
@@ -142,7 +143,7 @@ kubectl -n saas get secret contextgw-openobserve -o jsonpath='{.data.ZO_ROOT_USE
 
 1. `contextgw`: `make release VERSION=X.Y.Z`. The tag publishes `ghcr.io/context2/contextgw:X.Y.Z`.
 2. `contextgw-cp`: bump `version` in `pyproject.toml`, merge, tag `vX.Y.Z`. The tag publishes `ghcr.io/context2/contextgw-cp:X.Y.Z`.
-3. This repository: set the two image tags in `charts/contextgw/values.yaml`, bump `version` and `appVersion` in `Chart.yaml`,
+3. This repository: set the two image tags in `charts/saas/values.yaml`, bump `version` and `appVersion` in `Chart.yaml`,
    merge, tag `vX.Y.Z`. The tag runs the end-to-end test and publishes the chart.
 4. Run `deploy` with that chart version.
 
@@ -153,7 +154,7 @@ kubectl -n saas get secret contextgw-openobserve -o jsonpath='{.data.ZO_ROOT_USE
 | `ImagePullBackOff` | Make the packages public, or set `GHCR_PULL_TOKEN` |
 | A certificate stays `False` | `kubectl -n saas describe certificate`; DNS and port 80 |
 | Control plane sign-in refused | `kubectl -n saas logs job/thunderid-setup` |
-| A PVC stays `Pending` on `r2` | R2 token or `R2_ACCOUNT_ID`: `kubectl -n kube-system logs sts/csi-s3-provisioner` |
+| A pod stays `ContainerCreating` on R2 | R2 token or `R2_ACCOUNT_ID`: `kubectl -n kube-system logs ds/csi-s3` |
 | No mail | `kubectl -n saas logs deploy/contextgw-cp`; the sender's domain must be verified in Resend |
 | Down after a restart | `kubectl -n saas get pods`; `postgres-0`, or `DB_DSN` when set, must be reachable |
 
