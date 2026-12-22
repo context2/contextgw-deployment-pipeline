@@ -72,7 +72,7 @@ jobs:
             sets+=(--version "$VERSION")
           fi
           helm upgrade --install contextgw "$chart" -n "$NAMESPACE" -f "$RUNNER_TEMP/secrets-values.yaml" "${sets[@]}" \
-            --atomic --wait --timeout 45m
+            --atomic --wait --timeout 60m
         env:
           VERSION: ${{ inputs.version }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
