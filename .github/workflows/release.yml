@@ -1,0 +1,61 @@
+name: release
+# A tag vX.Y.Z: test the pinned sources, publish their images and the chart, and make the GitHub release
+on:
+  push:
+    tags: ["v*"]
+permissions:
+  contents: write
+  packages: write
+jobs:
+  test:
+    uses: ./.github/workflows/e2e.yml
+    permissions:
+      contents: read
+  images:
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - id: refs
+        run: . versions.env && echo "gateway=$GATEWAY_REF" >> "$GITHUB_OUTPUT" && echo "cp=$CP_REF" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v4
+        with: {repository: context2/contextgw, ref: "${{ steps.refs.outputs.gateway }}", path: src/contextgw}
+      - uses: actions/checkout@v4
+        with: {repository: context2/contextgw-cp, ref: "${{ steps.refs.outputs.cp }}", path: src/contextgw-cp}
+      - uses: docker/setup-qemu-action@v3
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with: {registry: ghcr.io, username: "${{ github.actor }}", password: "${{ secrets.GITHUB_TOKEN }}"}
+      - run: echo "VERSION=${GITHUB_REF_NAME#v}" >> "$GITHUB_ENV"
+      - uses: docker/build-push-action@v6
+        with:
+          context: src/contextgw
+          push: true
+          platforms: linux/amd64,linux/arm64
+          tags: ghcr.io/context2/saas/contextgw:${{ env.VERSION }}
+          cache-from: type=gha,scope=gateway
+      - uses: docker/build-push-action@v6
+        with:
+          context: src/contextgw-cp
+          push: true
+          platforms: linux/amd64,linux/arm64
+          tags: ghcr.io/context2/saas/contextgw-cp:${{ env.VERSION }}
+          cache-from: type=gha,scope=cp
+  chart:
+    needs: images
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: azure/setup-helm@v4
+        with: {version: v3.17.1}
+      - run: echo "VERSION=${GITHUB_REF_NAME#v}" >> "$GITHUB_ENV"
+      - run: helm dependency build charts/contextgw
+      - name: Package, with the images' tag as the chart's appVersion
+        run: helm package charts/contextgw --version "$VERSION" --app-version "$VERSION"
+      - name: Publish to GitHub Container Registry
+        run: |
+          echo "${{ secrets.GITHUB_TOKEN }}" | helm registry login ghcr.io -u "${{ github.actor }}" --password-stdin
+          helm push "contextgw-${VERSION}.tgz" oci://ghcr.io/context2/charts
+      - name: GitHub release
+        env: {GH_TOKEN: "${{ github.token }}"}
+        run: gh release create "$GITHUB_REF_NAME" "contextgw-${VERSION}.tgz" --title "$GITHUB_REF_NAME" --generate-notes

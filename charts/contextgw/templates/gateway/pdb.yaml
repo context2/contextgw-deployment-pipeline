@@ -1,0 +1,11 @@
+{{- if .Values.gateway.podDisruptionBudget.enabled }}
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: {{ include "contextgw.fullname" . }}
+  labels: {{- include "contextgw.labels" . | nindent 4 }}
+spec:
+  maxUnavailable: {{ .Values.gateway.podDisruptionBudget.maxUnavailable }}
+  selector:
+    matchLabels: {{- include "contextgw.selector" . | nindent 6 }}
+{{- end }}

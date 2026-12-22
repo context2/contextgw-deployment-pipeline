@@ -1,0 +1,36 @@
+name: deploy
+# Installs or upgrades a released chart on a real cluster, then checks it. Start it by hand.
+on:
+  workflow_dispatch:
+    inputs:
+      version: {description: "The chart version to deploy, e.g. 0.1.0", required: true}
+      namespace: {description: "Namespace", default: saas}
+      runner: {description: "Runner label (ubuntu-latest, or a self-hosted runner that can reach the cluster)", default: ubuntu-latest}
+permissions:
+  contents: read
+  packages: read
+concurrency: deploy
+jobs:
+  deploy:
+    runs-on: ${{ inputs.runner }}
+    environment: production
+    steps:
+      - uses: actions/checkout@v4
+      - uses: azure/setup-helm@v4
+        with: {version: v3.17.1}
+      - uses: azure/setup-kubectl@v4
+      - name: The cluster
+        run: |
+          mkdir -p ~/.kube
+          echo "${{ secrets.KUBE_CONFIG }}" | base64 -d > ~/.kube/config
+          chmod 600 ~/.kube/config
+          kubectl get nodes
+      - name: Values
+        run: printf '%s\n' "${{ vars.SAAS_VALUES }}" > values.yaml
+      - name: Install or upgrade, and roll back if it does not come up
+        run: |
+          echo "${{ secrets.GITHUB_TOKEN }}" | helm registry login ghcr.io -u "${{ github.actor }}" --password-stdin
+          helm upgrade --install contextgw oci://ghcr.io/context2/charts/contextgw --version "${{ inputs.version }}" \
+            -n "${{ inputs.namespace }}" --create-namespace -f values.yaml --atomic --wait --timeout 25m
+      - name: Check
+        run: scripts/smoke.sh "${{ inputs.namespace }}"

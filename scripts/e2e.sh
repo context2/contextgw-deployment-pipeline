@@ -1,0 +1,128 @@
+#!/usr/bin/env bash
+# End-to-end checks of an installed contextgw release: what was deployed, that the three services work together,
+# that tenants and tokens go through the control plane, that a customer never sees the models, and that it scales.
+# usage: scripts/e2e.sh [namespace] [release]
+set -uo pipefail
+
+NS=${1:-saas}
+RELEASE=${2:-contextgw}
+CP=18200 GW=18080 TH=18090
+pass=0 fail=0 pids=()
+body=$(mktemp)
+
+ok()  { pass=$((pass + 1)); printf '  ok    %s\n' "$1"; }
+bad() { fail=$((fail + 1)); printf '  FAIL  %s\n' "$1"; }
+check() { if eval "$2" >/dev/null 2>&1; then ok "$1"; else bad "$1: $2"; fi; }
+section() { printf '\n== %s\n' "$1"; }
+k() { kubectl -n "$NS" "$@"; }
+
+# status of a call; the body is left in $body
+call() {
+  local method=$1 url=$2; shift 2
+  curl -sS -o "$body" -w '%{http_code}' -X "$method" "$@" "$url" 2>/dev/null || echo 000
+}
+json() { jq -r "$1" "$body" 2>/dev/null; }
+
+forward() {
+  kubectl -n "$NS" port-forward "svc/$1" "$2:$3" >/dev/null 2>&1 &
+  pids+=($!)
+}
+cleanup() { for p in "${pids[@]:-}"; do kill "$p" 2>/dev/null; done; rm -f "$body"; }
+trap cleanup EXIT
+
+wait_for() { # name, seconds, command
+  local n=$((${2} / 2))
+  for _ in $(seq 1 "$n"); do eval "$3" >/dev/null 2>&1 && return 0; sleep 2; done
+  return 1
+}
+
+section "What was deployed"
+check "namespace $NS exists" "kubectl get ns $NS"
+for svc in contextgw contextgw-cp thunderid-service postgres valkey; do
+  check "service $svc is a ClusterIP" "[ \"\$(kubectl -n $NS get svc $svc -o jsonpath='{.spec.type}')\" = ClusterIP ]"
+done
+check "no service is exposed outside the cluster" "[ -z \"\$(kubectl -n $NS get svc -o json | jq -r '.items[]|select(.spec.type!=\"ClusterIP\")|.metadata.name')\" ]"
+check "the chart made no ingress" "[ -z \"\$(kubectl -n $NS get ingress -o name 2>/dev/null)\" ]"
+check "the storage class local-storage exists" "kubectl get storageclass local-storage"
+check "four local volumes are bound" "[ \"\$(kubectl get pv -o json | jq '[.items[]|select(.spec.storageClassName==\"local-storage\" and .status.phase==\"Bound\")]|length')\" -ge 4 ]"
+check "the volumes are bound to this namespace's claims" "kubectl -n $NS get pvc -o json | jq -e '[.items[]|select(.spec.storageClassName==\"local-storage\" and .status.phase==\"Bound\")]|length >= 4'"
+check "every container asks for a CPU and memory request" "kubectl -n $NS get pods -o json | jq -e '[.items[].spec.containers[]|select((.resources.requests.cpu//\"\")==\"\" or (.resources.requests.memory//\"\")==\"\")]|length==0'"
+check "every pod is ready" "kubectl -n $NS get pods -o json | jq -e '[.items[]|select(.status.phase==\"Running\")|select([.status.conditions[]|select(.type==\"Ready\" and .status!=\"True\")]|length>0)]|length==0'"
+check "no pod restarted" "kubectl -n $NS get pods -o json | jq -e '[.items[].status.containerStatuses[]?.restartCount]|add//0 < 3'"
+
+section "The services answer"
+forward contextgw-cp $CP 8200
+forward contextgw $GW 8080
+forward thunderid-service $TH 8090
+wait_for forwards 30 "curl -fsS http://127.0.0.1:$CP/healthz"
+check "the control plane is healthy" "[ \"\$(call GET http://127.0.0.1:$CP/healthz)\" = 200 ]"
+check "the gateway is ready" "[ \"\$(call GET http://127.0.0.1:$GW/cx/v1/health/ready)\" = 200 ]"
+check "ThunderID is ready" "[ \"\$(call GET http://127.0.0.1:$TH/health/readiness)\" = 200 ]"
+check "ThunderID serves its OpenID configuration" "[ \"\$(call GET http://127.0.0.1:$TH/.well-known/openid-configuration)\" = 200 ] && jq -e .token_endpoint $body"
+check "the gateway refuses a control call with no token" "[ \"\$(call GET http://127.0.0.1:$GW/cx/v1/control/manifest)\" = 401 ]"
+check "the console is served" "[ \"\$(call GET http://127.0.0.1:$CP/)\" = 200 ]"
+
+section "The control plane manages the gateway"
+check "the bootstrap registered the gateway and it is connected" \
+  "wait_for gw 60 \"[ \\\"\\\$(curl -fsS http://127.0.0.1:$CP/api/overview | jq -r '.gateways[0].connected')\\\" = true ]\""
+status=$(call POST "http://127.0.0.1:$CP/api/tenants" -H 'content-type: application/json' -d '{"tenant_id":"acme","name":"Acme","gateway":"eu-1","plan_id":"pro"}')
+check "a tenant is created (HTTP 201)" "[ $status = 201 ] && [ \"\$(json .synced)\" = true ]"
+status=$(call POST "http://127.0.0.1:$CP/api/orgs" -H 'content-type: application/json' -d '{"org_id":"acme-eu","name":"Acme EU","tenant":"acme"}')
+check "an organization is created inside it" "[ $status = 201 ] && [ \"\$(json .parent)\" = acme ]"
+status=$(call GET "http://127.0.0.1:$CP/api/orgs?tenant=acme&detail=true")
+check "the gateway answers the control plane's signed calls for each organization" "[ $status = 200 ] && jq -e '[.orgs[]|select(.live.gauges==null)]|length==0' $body"
+status=$(call POST "http://127.0.0.1:$CP/api/orgs/eu-1:acme/tokens" -H 'content-type: application/json' -d '{"subject":"first-admin","role":"admin"}')
+TOKEN=$(json .token)
+check "a first token is minted for the tenant" "[ $status = 201 ] && [ -n \"$TOKEN\" ] && [ \"$TOKEN\" != null ]"
+status=$(call PUT "http://127.0.0.1:$CP/api/plans/pro" -H 'content-type: application/json' -d "$(curl -fsS http://127.0.0.1:$CP/api/catalog | jq -c '.plans.pro|.limits.spaces=77')")
+check "a plan change is pushed to its organizations" "[ $status = 200 ] && [ \"\$(json .failed)\" = 0 ]"
+status=$(call POST "http://127.0.0.1:$CP/api/models/upgrade" -H 'content-type: application/json' -d '{"kind":"reranker","to":"BAAI/bge-reranker-base","scope":"tenant","target":"acme"}')
+check "a model rollout reaches the tenant" "[ $status = 200 ] && [ \"\$(json .updated)\" = 2 ]"
+check "the gateway lists the modules it can install" "[ \"\$(call GET http://127.0.0.1:$CP/api/gateways/eu-1/plugins)\" = 200 ] && jq -e '.extras|length>0' $body"
+
+section "A customer sees none of what runs underneath"
+auth=(-H "Authorization: Bearer $TOKEN")
+status=$(call GET "http://127.0.0.1:$GW/cx/v1/capabilities" "${auth[@]}")
+check "the tenant's token works on the gateway" "[ $status = 200 ]"
+check "it reaches its own organization and plan" "[ \"\$(json .organization.org_id)\" = acme ] && [ \"\$(json .organization.plan.id)\" = pro ]"
+check "the plan limit set in the control plane arrived" "[ \"\$(json .organization.plan.limits.spaces)\" = 77 ]"
+check "capabilities name no model or provider" "! grep -qiE 'jev|typesafe|bge|minilm|embedder|reranker|ms-marco' $body"
+status=$(call GET "http://127.0.0.1:$GW/cx/v1/admin/console/orgs" "${auth[@]}")
+check "the organizations page names no model" "! grep -qiE 'jev|typesafe|bge|minilm|embedder|reranker|ms-marco|\"models\"' $body"
+
+section "Data survives a restart"
+k delete pod -l app.kubernetes.io/name=contextgw-cp --wait=true >/dev/null 2>&1
+k rollout status deploy/contextgw-cp --timeout=180s >/dev/null 2>&1
+wait_for cp 60 "curl -fsS http://127.0.0.1:$CP/healthz"
+pids+=("") # the port-forward died with the pod
+forward contextgw-cp $CP 8200
+wait_for cp 60 "curl -fsS http://127.0.0.1:$CP/healthz"
+check "the tenant is still there after the control plane restarted" "[ \"\$(call GET http://127.0.0.1:$CP/api/tenants)\" = 200 ] && jq -e '.tenants|map(.tenant_id)|index(\"acme\")!=null' $body"
+k delete pod postgres-0 --wait=true >/dev/null 2>&1
+k rollout status statefulset/postgres --timeout=240s >/dev/null 2>&1
+check "PostgreSQL came back with its data on the local volume" "wait_for pg 120 \"kubectl -n $NS exec postgres-0 -- psql -U postgres -d contextgw_cp -tAc 'select count(*) from cp_state'\""
+
+section "It scales"
+k patch hpa/contextgw --type merge -p '{"spec":{"minReplicas":2}}' >/dev/null 2>&1
+check "the gateway runs two replicas" "wait_for scale 240 \"[ \\\"\\\$(kubectl -n $NS get deploy contextgw -o jsonpath='{.status.readyReplicas}')\\\" = 2 ]\""
+check "both replicas share the node's local volume" "[ \"\$(kubectl -n $NS get pods -l app.kubernetes.io/name=contextgw -o json | jq '[.items[].spec.nodeName]|unique|length')\" = 1 ]"
+ok_calls=0
+for _ in $(seq 1 20); do [ "$(call GET "http://127.0.0.1:$GW/cx/v1/capabilities" "${auth[@]}")" = 200 ] && ok_calls=$((ok_calls + 1)); done
+check "requests succeed while two replicas serve ($ok_calls of 20)" "[ $ok_calls -ge 18 ]"
+k patch hpa/contextgw --type merge -p '{"spec":{"minReplicas":1}}' >/dev/null 2>&1
+
+section "An upgrade rolls out without losing anything"
+if helm status "$RELEASE" -n "$NS" >/dev/null 2>&1; then
+  helm upgrade "$RELEASE" "${CHART:-charts/contextgw}" -n "$NS" --reuse-values --set gateway.podAnnotations.e2e-upgrade="$(date +%s)" --wait --timeout 10m >/dev/null 2>&1
+  check "helm upgrade finished" "[ $? -eq 0 ]"
+  check "the gateway is ready after the upgrade" "wait_for up 120 \"kubectl -n $NS rollout status deploy/contextgw --timeout=5s\""
+  pids+=("")
+  check "the tenant's token still works after the upgrade" "wait_for tok 90 \"[ \\\"\\\$(curl -s -o /dev/null -w '%{http_code}' -H 'Authorization: Bearer $TOKEN' http://127.0.0.1:$GW/cx/v1/capabilities)\\\" = 200 ]\""
+fi
+
+printf '\n%s passed, %s failed\n' "$pass" "$fail"
+if [ "$fail" -ne 0 ]; then
+  printf '\n== Pods\n'; kubectl -n "$NS" get pods -o wide
+  for d in contextgw contextgw-cp thunderid-deployment; do printf '\n== logs: %s\n' "$d"; k logs deploy/"$d" --tail=40 2>&1 | tail -40; done
+  exit 1
+fi

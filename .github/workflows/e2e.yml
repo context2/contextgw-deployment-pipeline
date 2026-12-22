@@ -1,0 +1,75 @@
+name: e2e
+# Builds the gateway and the control plane from source, installs the chart on a kind cluster and runs scripts/e2e.sh
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      gateway_ref: {description: "contextgw ref to build (default: versions.env)", required: false}
+      cp_ref: {description: "contextgw-cp ref to build (default: versions.env)", required: false}
+  workflow_call:
+    inputs:
+      gateway_ref: {type: string, required: false}
+      cp_ref: {type: string, required: false}
+  schedule:
+    - cron: "17 3 * * *"   # nightly, against the pinned sources
+permissions:
+  contents: read
+concurrency:
+  group: e2e-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v4
+      - name: Which sources
+        id: refs
+        run: |
+          . versions.env
+          echo "gateway=${{ inputs.gateway_ref }}" | sed "s|=\$|=$GATEWAY_REF|" >> "$GITHUB_OUTPUT"
+          echo "cp=${{ inputs.cp_ref }}" | sed "s|=\$|=$CP_REF|" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v4
+        with: {repository: context2/contextgw, ref: "${{ steps.refs.outputs.gateway }}", path: src/contextgw}
+      - uses: actions/checkout@v4
+        with: {repository: context2/contextgw-cp, ref: "${{ steps.refs.outputs.cp }}", path: src/contextgw-cp}
+      - uses: docker/setup-buildx-action@v3
+      - name: Build the gateway image
+        uses: docker/build-push-action@v6
+        with:
+          context: src/contextgw
+          load: true
+          tags: contextgw:e2e
+          cache-from: type=gha,scope=gateway
+          cache-to: type=gha,mode=max,scope=gateway
+      - name: Build the control plane image
+        uses: docker/build-push-action@v6
+        with:
+          context: src/contextgw-cp
+          load: true
+          tags: contextgw-cp:e2e
+          cache-from: type=gha,scope=cp
+          cache-to: type=gha,mode=max,scope=cp
+      - uses: azure/setup-helm@v4
+        with: {version: v3.17.1}
+      - name: A kind cluster
+        uses: helm/kind-action@v1
+        with:
+          cluster_name: saas
+          config: ci/kind.yaml
+      - name: Load the images
+        run: kind load docker-image contextgw:e2e contextgw-cp:e2e --name saas
+      - name: Install
+        run: |
+          helm dependency build charts/contextgw
+          helm install contextgw charts/contextgw -n saas --create-namespace -f ci/values-e2e.yaml --wait --timeout 25m
+      - name: Test
+        run: scripts/e2e.sh saas contextgw
+      - name: What the cluster looks like when something failed
+        if: failure()
+        run: |
+          kubectl get nodes,pods,svc,pv,pvc,hpa,jobs -A -o wide || true
+          kubectl -n saas get events --sort-by=.lastTimestamp | tail -60 || true
+          for p in $(kubectl -n saas get pods -o name); do echo "=== $p"; kubectl -n saas logs "$p" --all-containers --tail=60 || true; done
