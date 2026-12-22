@@ -164,6 +164,9 @@ thunderid:
     server:
       httpOnly: true
       publicUrl: https://thunder.cxt2.xyz
+    # the System resource server is seeded as https://localhost:8090/mcp; the console must ask for that one
+    consoleClient:
+      resourceIdentifier: "https://localhost:8090/mcp"
     database:
       config:
         type: postgres
