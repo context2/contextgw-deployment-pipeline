@@ -1,5 +1,5 @@
 apiVersion: v2
-name: contextgw
+name: saas
 description: "The Context Gateway SaaS in one chart: the gateway, the control plane and ThunderID, with PostgreSQL, Valkey and local storage"
 type: application
 version: 0.1.4

@@ -21,16 +21,16 @@ jobs:
         with: {version: v3.17.1}
       - run: echo "VERSION=${GITHUB_REF_NAME#v}" >> "$GITHUB_ENV"
       - name: The chart's version is the tag
-        run: test "$(grep '^version:' charts/contextgw/Chart.yaml | awk '{print $2}')" = "$VERSION"
-      - run: helm dependency build charts/contextgw
-      - run: helm package charts/contextgw
+        run: test "$(grep '^version:' charts/saas/Chart.yaml | awk '{print $2}')" = "$VERSION"
+      - run: helm dependency build charts/saas
+      - run: helm package charts/saas
       - name: Publish to GitHub Container Registry
         run: |
           echo "${{ secrets.GITHUB_TOKEN }}" | helm registry login ghcr.io -u "${{ github.actor }}" --password-stdin
-          helm push "contextgw-${VERSION}.tgz" oci://ghcr.io/context2/charts
+          helm push "saas-${VERSION}.tgz" oci://ghcr.io/context2/charts
       - name: GitHub release
         env: {GH_TOKEN: "${{ github.token }}"}
-        run: gh release create "$GITHUB_REF_NAME" "contextgw-${VERSION}.tgz" --title "$GITHUB_REF_NAME" --generate-notes
+        run: gh release create "$GITHUB_REF_NAME" "saas-${VERSION}.tgz" --title "$GITHUB_REF_NAME" --generate-notes
   verify:
     needs: chart
     uses: ./.github/workflows/verify-release.yml

@@ -40,7 +40,7 @@ before the first deploy; certificates are not issued until they resolve.
 **Cloudflare R2 (optional):** a bucket (for example `contextgw`) and an API token with Object Read & Write on it. The gateway's data
 volume then lives there, shared by all replicas. PostgreSQL and OpenObserve stay on the node's disk.
 
-**Images and chart:** `ghcr.io/context2/contextgw`, `ghcr.io/context2/contextgw-cp` and `oci://ghcr.io/context2/charts/contextgw`.
+**Images and chart:** `ghcr.io/context2/contextgw`, `ghcr.io/context2/contextgw-cp` and `oci://ghcr.io/context2/charts/saas`.
 Make the three packages public, or set `GHCR_PULL_TOKEN` (a token with `read:packages`).
 
 ## GitHub setup
@@ -142,7 +142,7 @@ kubectl -n saas get secret contextgw-openobserve -o jsonpath='{.data.ZO_ROOT_USE
 
 1. `contextgw`: `make release VERSION=X.Y.Z`. The tag publishes `ghcr.io/context2/contextgw:X.Y.Z`.
 2. `contextgw-cp`: bump `version` in `pyproject.toml`, merge, tag `vX.Y.Z`. The tag publishes `ghcr.io/context2/contextgw-cp:X.Y.Z`.
-3. This repository: set the two image tags in `charts/contextgw/values.yaml`, bump `version` and `appVersion` in `Chart.yaml`,
+3. This repository: set the two image tags in `charts/saas/values.yaml`, bump `version` and `appVersion` in `Chart.yaml`,
    merge, tag `vX.Y.Z`. The tag runs the end-to-end test and publishes the chart.
 4. Run `deploy` with that chart version.
 

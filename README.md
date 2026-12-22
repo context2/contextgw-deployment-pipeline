@@ -65,12 +65,12 @@ The full walkthrough is in [GUIDE.md](GUIDE.md).
 
 ## Release
 
-1. Bump `version` in `charts/contextgw/Chart.yaml` and merge.
+1. Bump `version` in `charts/saas/Chart.yaml` and merge.
 2. Tag it: `git tag vX.Y.Z && git push origin vX.Y.Z`.
-3. The tag publishes the chart to `oci://ghcr.io/context2/charts/contextgw`.
+3. The tag publishes the chart to `oci://ghcr.io/context2/charts/saas`.
 
 ## License
 
 Proprietary: all rights reserved by CXT2.
 
-The ThunderID schema scripts in `charts/contextgw/files/thunderid` are from [thunder-id/thunderid](https://github.com/thunder-id/thunderid) (Apache 2.0).
+The ThunderID schema scripts in `charts/saas/files/thunderid` are from [thunder-id/thunderid](https://github.com/thunder-id/thunderid) (Apache 2.0).

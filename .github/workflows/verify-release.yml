@@ -41,7 +41,7 @@ jobs:
           set -euo pipefail
           scripts/deploy-secrets.sh saas "$RUNNER_TEMP/secrets-values.yaml"
           echo "$GHCR_TOKEN" | helm registry login ghcr.io -u "$GHCR_USER" --password-stdin
-          helm upgrade --install contextgw oci://ghcr.io/context2/charts/contextgw --version "${VERSION#v}" -n saas \
+          helm upgrade --install contextgw oci://ghcr.io/context2/charts/saas --version "${VERSION#v}" -n saas \
             -f ci/values-released.yaml -f "$RUNNER_TEMP/secrets-values.yaml" --atomic --wait --timeout 40m
       - name: Check
         run: scripts/k3s-check.sh saas

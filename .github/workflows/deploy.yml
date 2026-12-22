@@ -64,11 +64,11 @@ jobs:
           [ -z "$DOMAIN_THUNDERID" ] || sets+=(--set-string "domains.thunderid=$DOMAIN_THUNDERID" --set-string "thunderid.configuration.server.publicUrl=https://$DOMAIN_THUNDERID" --set-string "controlPlane.auth.issuer=https://$DOMAIN_THUNDERID")
           [ -z "$DOMAIN_OBS" ] || sets+=(--set-string "domains.obs=$DOMAIN_OBS")
           if [ "$VERSION" = local ]; then
-            helm dependency build charts/contextgw
-            chart=charts/contextgw
+            helm dependency build charts/saas
+            chart=charts/saas
           else
             echo "$GITHUB_TOKEN" | helm registry login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
-            chart=oci://ghcr.io/context2/charts/contextgw
+            chart=oci://ghcr.io/context2/charts/saas
             sets+=(--version "$VERSION")
           fi
           helm upgrade --install contextgw "$chart" -n "$NAMESPACE" -f "$RUNNER_TEMP/secrets-values.yaml" "${sets[@]}" \

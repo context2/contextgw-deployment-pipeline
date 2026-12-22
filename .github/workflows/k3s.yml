@@ -65,12 +65,12 @@ jobs:
       - name: Install the chart as a visitor would
         run: |
           scripts/deploy-secrets.sh saas "$RUNNER_TEMP/secrets-values.yaml"
-          helm dependency build charts/contextgw
-          helm upgrade --install contextgw charts/contextgw -n saas -f ci/values-k3s.yaml -f "$RUNNER_TEMP/secrets-values.yaml" --atomic --wait --timeout 25m
+          helm dependency build charts/saas
+          helm upgrade --install contextgw charts/saas -n saas -f ci/values-k3s.yaml -f "$RUNNER_TEMP/secrets-values.yaml" --atomic --wait --timeout 25m
       - name: Check
         run: scripts/k3s-check.sh saas
       - name: Upgrade in place
-        run: helm upgrade contextgw charts/contextgw -n saas -f ci/values-k3s.yaml -f "$RUNNER_TEMP/secrets-values.yaml" --set-string gateway.podAnnotations.rev=2 --atomic --wait --timeout 15m
+        run: helm upgrade contextgw charts/saas -n saas -f ci/values-k3s.yaml -f "$RUNNER_TEMP/secrets-values.yaml" --set-string gateway.podAnnotations.rev=2 --atomic --wait --timeout 15m
       - name: Check again
         run: scripts/k3s-check.sh saas
       - name: What the cluster looks like when something failed
