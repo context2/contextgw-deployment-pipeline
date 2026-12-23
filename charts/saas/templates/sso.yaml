@@ -74,8 +74,11 @@ data:
   {{- if $gwOn }}
   20-gateway-console.yaml: |
     resource_type: application
-    name: Context Gateway console
+    name: Context Gateway Console
     type: fullstack
+    ouId: 01900000-0000-7000-8000-000000000001
+    authFlowId: 01900000-0000-7000-8000-000000000061
+    allowedUserTypes: [person]
     inboundAuthConfig:
       - type: oauth2
         config:
@@ -99,8 +102,11 @@ data:
   {{- if $cpOn }}
   30-control-plane.yaml: |
     resource_type: application
-    name: Context Gateway control plane
+    name: Context Gateway Control
     type: fullstack
+    ouId: 01900000-0000-7000-8000-000000000001
+    authFlowId: 01900000-0000-7000-8000-000000000061
+    allowedUserTypes: [person]
     inboundAuthConfig:
       - type: oauth2
         config:
@@ -123,7 +129,7 @@ data:
   31-control-plane-users.yaml: |
     resource_type: application
     id: 01900000-0000-7000-8000-0000000000a1
-    name: Context Gateway control plane users
+    name: Context Gateway Control Users
     type: m2m
     inboundAuthConfig:
       - type: oauth2
@@ -136,7 +142,7 @@ data:
   32-control-plane-users-role.yaml: |
     resource_type: role
     id: 01900000-0000-7000-8000-0000000000a2
-    name: Context Gateway control plane users
+    name: Context Gateway Control Users
     description: Lets the control plane read ThunderID's users
     ouHandle: default
     permissions:
