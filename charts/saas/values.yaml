@@ -93,7 +93,9 @@ controlPlane:
   baseUrl: https://control.cxt2.xyz
   issuer: control.cxt2.xyz
   pollSeconds: 60
-  signupGateway: ""
+  # Self-serve sign-up: anyone can create a tenant on the gateway of this release (Basic plan, a welcome mail). Set signup to false to close it.
+  signup: true
+  signupGateway: ""   # the gateway new tenants land on; empty means this release's own gateway
   # no database setting of its own: it uses gateway.database, so the gateway and the control plane always share one DSN
   # ThunderID makes the control plane's two clients when it is first set up; their secrets are generated into the Secrets
   # control-auth and control-idp. The first person to sign in becomes the admin (firstAdmin), unless a group is set up.
