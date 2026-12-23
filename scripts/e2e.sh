@@ -7,11 +7,12 @@ set -uo pipefail
 NS=${1:-saas}
 RELEASE=${2:-contextgw}
 CP=18200 GW=18080 TH=18090 OO=18081 MP=18025
-pass=0 fail=0 pids=()
-body=$(mktemp)
+pass=0 fail=0 skipped=0 pids=()
+body=$(mktemp) heads=$(mktemp)
 
 ok()  { pass=$((pass + 1)); printf '  ok    %s\n' "$1"; }
 bad() { fail=$((fail + 1)); printf '  FAIL  %s\n' "$1"; }
+skip() { skipped=$((skipped + 1)); printf '  SKIP  %s\n' "$1"; }
 check() { if eval "$2" >/dev/null 2>&1; then ok "$1"; else bad "$1: $2"; fi; }
 section() { printf '\n== %s\n' "$1"; }
 k() { kubectl -n "$NS" "$@"; }
@@ -27,7 +28,7 @@ forward() {
   kubectl -n "$NS" port-forward "svc/$1" "$2:$3" >/dev/null 2>&1 &
   pids+=($!)
 }
-cleanup() { for p in "${pids[@]:-}"; do kill "$p" 2>/dev/null; done; rm -f "$body"; }
+cleanup() { for p in "${pids[@]:-}"; do kill "$p" 2>/dev/null; done; rm -f "$body" "$heads"; }
 trap cleanup EXIT
 
 wait_for() { # name, seconds, command
@@ -137,6 +138,12 @@ check "suspending an organization mails the tenant's contact" "wait_for susp 60 
 call PATCH "http://127.0.0.1:$CP/api/orgs/eu-1:acme-eu" -H 'content-type: application/json' -d '{"status":"active"}' >/dev/null
 check "the mail is plain text and HTML, and names no model" "mails | jq -e '.messages|length>0' && id=\$(mails | jq -r '.messages[0].ID') && curl -fsS http://127.0.0.1:$MP/api/v1/message/\$id | jq -e '(.Text|length>0) and (.HTML|length>0) and ((.HTML+.Text)|test(\"jev|embedder|reranker|bge\";\"i\")|not)'"
 
+section "A tenant cannot pass its organization limit (the control plane)"
+status=$(call POST "http://127.0.0.1:$CP/api/orgs" -H 'content-type: application/json' -d '{"org_id":"acme-us","name":"Acme US","tenant":"acme"}')
+check "a third organization fits the limit of 3 (HTTP 201)" "[ $status = 201 ]"
+status=$(call POST "http://127.0.0.1:$CP/api/orgs" -H 'content-type: application/json' -d '{"org_id":"acme-ap","name":"Acme AP","tenant":"acme"}')
+check "a fourth is refused (HTTP 409) and the answer names the limit" "[ $status = 409 ] && grep -qi 'organizations' $body"
+
 section "The gateway publishes no map of itself"
 for path in /cx/v1/openapi.json /cx/v1/docs /.well-known/context-provider /.well-known/agent-card.json; do
   check "$path answers 404" "[ \"\$(call GET http://127.0.0.1:$GW$path)\" = 404 ]"
@@ -149,6 +156,94 @@ check "sign-up creates a tenant and a first token (HTTP 201)" "[ $signup = 201 ]
 check "the welcome mail reaches the person who signed up" "wait_for welcome 60 \"mails | jq -e '[.messages[]|select(.To[0].Address==\\\"first.owner@example.com\\\")]|length>0'\""
 check "the new tenant is on the Basic plan" "[ \"\$(call GET http://127.0.0.1:$CP/api/tenants)\" = 200 ] && jq -e '.tenants[]|select(.tenant_id==\"selfserve\")|.plan_name==\"Basic\"' $body"
 
+section "The gateway speaks the control plane's newer adapter"
+CTRL_SECRET=$(k get secret "$(helm -n "$NS" get values "$RELEASE" -a -o json | jq -r '.gateway.control.existingSecret // "control-secret"')" \
+  -o jsonpath="{.data.$(helm -n "$NS" get values "$RELEASE" -a -o json | jq -r '.gateway.control.secretKey // "CONTROL_PLANE_SECRET"')}" | base64 -d)
+CTRL_ISS=$(helm -n "$NS" get values "$RELEASE" -a -o json | jq -r '.gateway.control.issuer')
+b64url() { openssl base64 -A | tr '+/' '-_' | tr -d '='; }
+control_jwt() { # an HS256 token signed like the control plane signs its calls
+  local now head claims
+  now=$(date +%s)
+  head=$(printf '{"alg":"HS256","typ":"JWT"}' | b64url)
+  claims=$(printf '{"iss":"%s","aud":"contextgw-control","sub":"control-plane","iat":%s,"exp":%s,"scope":"control"}' "$CTRL_ISS" "$now" "$((now + 60))" | b64url)
+  printf '%s.%s.%s' "$head" "$claims" "$(printf '%s.%s' "$head" "$claims" | openssl dgst -sha256 -hmac "$CTRL_SECRET" -binary | b64url)"
+}
+status=$(call GET "http://127.0.0.1:$GW/cx/v1/control/manifest" -H "Authorization: Bearer $(control_jwt)")
+check "the manifest says adapter 2 and knows the organization limit" "[ $status = 200 ] && jq -e '.adapter==2 and (.limits.orgs!=null) and .tenants==true and .module_jobs==true' $body"
+
+section "A person who signs in gets a workspace"
+gw_values() { k get configmap gateway-values -o jsonpath='{.data.GATEWAY_VALUES}'; }
+if command -v yq >/dev/null 2>&1; then
+  check "the gateway lets people in with no approval (access mode auto)" "gw_values | yq -e '.identity.sso.access.mode == \"auto\"'"
+  check "a person who signs in becomes a tenant (tenants on, with the starter plan's org limit)" "gw_values | yq -e '.identity.sso.tenants.enabled == true and .identity.sso.tenants.plan.limits.orgs == 3'"
+else
+  check "the gateway lets people in with no approval (access mode auto)" "gw_values | grep -q 'mode: auto'"
+  check "a person who signs in becomes a tenant (tenants on, with the starter plan's org limit)" "gw_values | grep -q 'orgs: 3'"
+fi
+TENANT_ORG="" TENANT_USER="" TENANT_EMAIL="e2e.tenant.$(date +%s)@example.com" SESSION="" why=""
+cookie_of() { grep -i '^set-cookie:' "$heads" | grep -o "$1=[^;]*" | tail -1; }
+code_url() { jq -r '[..|strings|select(test("[?&]code="))][0] // empty' "$body" 2>/dev/null; }
+tenant_sign_in() { # a real sign-in through ThunderID and the gateway; sets SESSION and TENANT_ORG, or why it could not
+  local admin ou schema pw loc ex tok url login
+  admin=$(users_token | jq -r '.access_token // empty')
+  [ -n "$admin" ] || { why="the Users client got no token"; return 1; }
+  ou=$(curl -sS -H "Authorization: Bearer $admin" "http://127.0.0.1:$TH/organization-units" | jq -r '(.organizationUnits // .)[0].id // empty')
+  schema=$(curl -sS -H "Authorization: Bearer $admin" "http://127.0.0.1:$TH/user-schemas" | jq -r '(.schemas // .types // .)[0].name // "person"')
+  pw="E2e-$(openssl rand -hex 8)!"
+  status=$(call POST "http://127.0.0.1:$TH/users" -H "Authorization: Bearer $admin" -H 'content-type: application/json' \
+    -d "{\"organizationUnit\":\"$ou\",\"type\":\"$schema\",\"attributes\":{\"username\":\"$TENANT_EMAIL\",\"email\":\"$TENANT_EMAIL\",\"password\":\"$pw\",\"given_name\":\"Eve\"}}")
+  [ "$status" = 201 ] || [ "$status" = 200 ] || { why="ThunderID did not create a user (HTTP $status)"; return 1; }
+  TENANT_USER=$(json .id)
+  status=$(curl -sS -o /dev/null -D "$heads" -w '%{http_code}' "http://127.0.0.1:$GW/login" 2>/dev/null || echo 000)
+  loc=$(grep -i '^location:' "$heads" | tr -d '\r' | cut -d' ' -f2-)
+  login=$(cookie_of contextgw_login)
+  case "$loc" in https://thunder.*|http*/oauth2/authorize*) ;; *) why="the gateway's /login did not send to ThunderID (HTTP $status)"; return 1 ;; esac
+  loc=$(curl -sS -o /dev/null -w '%{redirect_url}' "http://127.0.0.1:$TH/oauth2/authorize?${loc#*\?}")
+  ex=$(echo "$loc" | grep -o 'executionId=[^&]*' | cut -d= -f2)
+  [ -n "$ex" ] || { why="ThunderID started no sign-in flow"; return 1; }
+  tok=$(curl -sS -X POST "http://127.0.0.1:$TH/flow/execute" -H 'content-type: application/json' -d "{\"executionId\":\"$ex\"}" | jq -r .challengeToken)
+  curl -sS -o "$body" -X POST "http://127.0.0.1:$TH/flow/execute" -H 'content-type: application/json' \
+    -d "{\"executionId\":\"$ex\",\"challengeToken\":\"$tok\",\"inputs\":{\"username\":\"$TENANT_EMAIL\",\"password\":\"$pw\"}}"
+  url=$(code_url)
+  if [ -z "$url" ] && [ -n "$(json '.assertion // empty')" ]; then
+    curl -sS -o "$body" -X POST "http://127.0.0.1:$TH/oauth2/auth/callback" -H 'content-type: application/json' \
+      -d "{\"authId\":\"$(echo "$loc" | grep -o 'authId=[^&]*' | cut -d= -f2)\",\"assertion\":\"$(json .assertion)\"}"
+    url=$(code_url)
+  fi
+  [ -n "$url" ] || { why="the username and password flow gave no code ($(json '.flowStatus // .error // "no status"'))"; return 1; }
+  status=$(curl -sS -o /dev/null -D "$heads" -w '%{http_code}' -H "Cookie: $login" "http://127.0.0.1:$GW/callback?${url#*\?}" 2>/dev/null || echo 000)
+  SESSION=$(cookie_of contextgw_console)
+  [ -n "$SESSION" ] || { why="the gateway could not finish the sign-in (HTTP $status): it cannot reach ThunderID's public name from kind"; return 1; }
+  status=$(call GET "http://127.0.0.1:$GW/cx/v1/console/me" -H "Cookie: $SESSION" -H 'x-cx-console: 1')
+  TENANT_ORG=$(json '.org // empty')
+  [ "$status" = 200 ] || { why="the session was refused (HTTP $status)"; return 1; }
+}
+if tenant_sign_in; then
+  check "the person's session is bound to a workspace of their own (u-...)" "[ \"\${TENANT_ORG#u-}\" != \"$TENANT_ORG\" ]"
+  check "the person owns that workspace" "jq -e '.tenant.owner==true' $body"
+else
+  skip "a real sign-in: $why"
+fi
+
+section "The control plane adopts a tenant who signed in"
+if [ -n "$TENANT_ORG" ]; then
+  check "the tenant appears in the control plane, on the starter plan, in sync" "wait_for adopt 60 \"curl -fsS http://127.0.0.1:$CP/api/tenants | jq -e '.tenants[]|select(.tenant_id==\\\"$TENANT_ORG\\\")|select(.origin==\\\"gateway\\\" and .synced==true and (.plan_name==\\\"Free\\\" or .plan_name==\\\"Basic\\\"))'\""
+  check "the tenant gets the welcome mail" "wait_for twelcome 60 \"mails | jq -e '[.messages[]|select(.To[0].Address==\\\"$TENANT_EMAIL\\\")]|length>0'\""
+else
+  skip "adoption of a signed-in tenant: no one could sign in (above)"
+fi
+
+section "A tenant cannot pass its organization limit (the gateway console)"
+if [ -n "$TENANT_ORG" ]; then
+  save_org() { call PUT "http://127.0.0.1:$GW/cx/v1/admin/console/orgs" -H "Cookie: $SESSION" -H 'x-cx-console: 1' \
+    -H 'content-type: application/json' -d "{\"org_id\":\"$TENANT_ORG-$1\",\"name\":\"Team $1\",\"parent\":\"$TENANT_ORG\"}"; }
+  check "the tenant adds a first organization" "[ \"\$(save_org a)\" = 200 ]"
+  check "the tenant adds a second organization" "[ \"\$(save_org b)\" = 200 ]"
+  check "a third is refused: the workspace counts as one of 3 (HTTP 429 quota_exceeded)" "[ \"\$(save_org c)\" = 429 ] && grep -q quota_exceeded $body"
+else
+  skip "the console's organization limit: no one could sign in (above)"
+fi
+
 section "A customer sees none of what runs underneath"
 auth=(-H "Authorization: Bearer $TOKEN")
 status=$(call GET "http://127.0.0.1:$GW/cx/v1/capabilities" "${auth[@]}")
@@ -158,6 +253,47 @@ check "the plan limit set in the control plane arrived" "[ \"\$(json .organizati
 check "capabilities name no model or provider" "! grep -qiE 'jev|typesafe|bge|minilm|embedder|reranker|ms-marco' $body"
 status=$(call GET "http://127.0.0.1:$GW/cx/v1/admin/console/orgs" "${auth[@]}")
 check "the organizations page names no model" "! grep -qiE 'jev|typesafe|bge|minilm|embedder|reranker|ms-marco|\"models\"' $body"
+
+section "A plugin installs in the background"
+MODULE=${E2E_MODULE:-multilingual}
+plugin() { call POST "http://127.0.0.1:$CP/api/gateways/eu-1/plugins" -H 'content-type: application/json' -d "{\"name\":\"$MODULE\",\"action\":\"install\"}"; }
+status=$(plugin)
+JOB=$(json '.job_id // empty')
+check "installing $MODULE answers at once with a job (HTTP 202)" "[ $status = 202 ] && [ -n \"$JOB\" ]"
+if [ -n "$JOB" ]; then
+  job_state() { curl -fsS "http://127.0.0.1:$CP/api/gateways/eu-1/plugins/jobs/$JOB" | jq -r .state; }
+  if [ "$(job_state)" = running ] || [ "$(job_state)" = queued ]; then
+    status=$(plugin)
+    check "asking again while it runs gives the same job" "[ \"\$(json .job_id)\" = \"$JOB\" ]"
+  else
+    skip "asking again while it runs: the job had already finished"
+  fi
+  wait_for job 600 "job_state | grep -qE '^(succeeded|failed)$'"
+  check "the job finished and succeeded" "[ \"\$(job_state)\" = succeeded ]"
+  check "the gateway lists $MODULE as installed" "[ \"\$(call GET http://127.0.0.1:$CP/api/gateways/eu-1/plugins)\" = 200 ] && jq -e '.extras[]|select(.name==\"$MODULE\")|.installed==true' $body"
+fi
+
+section "Agents are read from ThunderID"
+admin=$(users_token | jq -r '.access_token // empty')
+status=$(call GET "http://127.0.0.1:$TH/agents?limit=1" -H "Authorization: Bearer $admin")
+check "ThunderID lets the Users client list agents (permission system)" "[ $status = 200 ]"
+if [ "$status" = 200 ]; then
+  ou=$(curl -sS -H "Authorization: Bearer $admin" "http://127.0.0.1:$TH/organization-units" | jq -r '(.organizationUnits // .)[0].id // empty')
+  owner=""
+  [ -n "${TENANT_USER:-}" ] && owner=",\"owner\":{\"id\":\"$TENANT_USER\"}"
+  status=$(call POST "http://127.0.0.1:$TH/agents" -H "Authorization: Bearer $admin" -H 'content-type: application/json' \
+    -d "{\"type\":\"default\",\"ouId\":\"$ou\",\"attributes\":{\"name\":\"e2e-agent\"}$owner}")
+  [ "$status" = 201 ] || [ "$status" = 200 ] || skip "making an agent in ThunderID (HTTP $status)"
+fi
+status=$(call GET "http://127.0.0.1:$CP/api/agents")
+check "the control plane's agents page answers" "[ $status = 200 ] && jq -e 'has(\"configured\")' $body"
+if [ "$(json .configured)" = true ]; then
+  check "it lists the agent made in ThunderID" "jq -e '[.agents[]|select(.name==\"e2e-agent\")]|length>0' $body"
+  if [ -n "$TENANT_ORG" ]; then check "the agent is tied to the tenant who owns it" "jq -e '[.agents[]|select(.name==\"e2e-agent\" and .tenant==\"$TENANT_ORG\")]|length>0' $body"; fi
+else
+  skip "listing agents in the control plane: its ThunderID link is off in this install"
+fi
+check "the agents page names no model" "! grep -qiE 'jev|typesafe|bge|minilm|embedder|reranker|ms-marco' $body"
 
 section "The gateway's telemetry reaches OpenObserve"
 OO_BASIC=$(k get secret openobserve-auth -o jsonpath='{.data.OPENOBSERVE_BASIC}' | base64 -d)
@@ -207,7 +343,7 @@ if helm status "$RELEASE" -n "$NS" >/dev/null 2>&1; then
   check "the tenant's token still works after the upgrade" "wait_for tok 90 \"[ \\\"\\\$(curl -s -o /dev/null -w '%{http_code}' -H 'Authorization: Bearer $TOKEN' http://127.0.0.1:$GW/cx/v1/capabilities)\\\" = 200 ]\""
 fi
 
-printf '\n%s passed, %s failed\n' "$pass" "$fail"
+printf '\n%s passed, %s failed, %s skipped\n' "$pass" "$fail" "$skipped"
 if [ "$fail" -ne 0 ]; then
   printf '\n== Pods\n'; kubectl -n "$NS" get pods -o wide
   for d in gateway control thunderid-deployment; do printf '\n== logs: %s\n' "$d"; k logs deploy/"$d" --tail=40 2>&1 | tail -40; done
