@@ -59,7 +59,8 @@ In Settings, Environments, make an environment named `production` and add these.
 | `CP_SECRET_KEY` | yes | Fernet key (see below) |
 | `DB_DSN` | no | Empty: postgres-0 in the cluster (see above) |
 | `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_ACCOUNT_ID` | no | All data in the R2 bucket |
-| `STRIPE_SECRET_KEY` | no | Stripe invoices |
+| `STRIPE_SECRET_KEY` | no | Stripe subscriptions, the billing portal and invoices; a test key (`sk_test_...`) until you go live |
+| `STRIPE_WEBHOOK_SECRET` | no | Only if you made the Stripe webhook endpoint by hand; otherwise the control plane makes its own |
 | `TYPESAFE_API_KEY` | no | The gateway's AI provider key |
 | `THUNDER_ADMIN_PASSWORD` | no | Else generated |
 | `GHCR_PULL_TOKEN` | no | Private packages only |
@@ -105,17 +106,75 @@ page) with generated secrets on the first install, and keeps them on upgrade.
 Open `https://control.cxt2.xyz` and sign in with ThunderID's admin login from the chat message. **The first person to sign in becomes
 the control plane's admin.** For others, make the groups `cp-admin` (full access) and `cp-viewer` (read only) in ThunderID's console.
 
+Everyone else who signs in to the control plane is a **customer**. They are not refused: they get the customer portal at
+`https://control.cxt2.xyz/account`, which shows only the organizations they own or belong to, the plans, their bills and their
+invoices. Operators never see the portal, and customers never see an operator page. Set `controlPlane.portal: false` to refuse
+customers as before.
+
+Once the groups exist, set `controlPlane.auth.firstAdmin: false` so that a fresh install never makes a stranger its admin. An install
+that already has an admin is not affected either way.
+
 ### Tenants
 
 | What | How |
 |---|---|
 | A tenant | A person who signs in to the gateway console; no approval |
-| Their workspace | An organization of their own, on the Free plan |
-| The org limit | 3 per tenant, the workspace included (plan limit `orgs`) |
+| Their main organization | An organization of their own, on the Free plan; the person is its **owner** |
+| More organizations | Each one has its own plan and its own limits, and starts on Free. Nothing is inherited from the parent |
+| The org limit | 3 per tenant, the main one included (the main organization's plan limit `orgs`) |
+| Members | People invited to an organization. They accept the invitation, keep their own tenant, and never pay |
+| Who pays | The owner, for every paid organization of the tenant: one Stripe customer per tenant, one subscription per organization |
 | The control plane | Adopts the tenant on its next poll (60 s) |
 | `cx link` | Not needed by tenants; it still signs the operator in |
 | Plugin installs | Run in the background; the console shows progress until done |
 | Turn it off | `gateway.tenants.enabled: false` |
+
+### Billing with Stripe
+
+With `STRIPE_SECRET_KEY` set, the control plane puts each paid plan in Stripe as a product and a monthly price, sets up the Stripe
+billing portal, and registers its webhook at `https://control.cxt2.xyz/api/public/stripe/webhook`. It keeps the webhook's signing
+secret sealed in its own state, so there is no secret to copy. It does this at start and from the Plans page ("Sync with Stripe").
+
+- A customer subscribes from the portal (Stripe Checkout). Stripe's webhook sets the organization's plan.
+- Upgrades are charged at once and prorated. Downgrades and cancellations take effect at the end of the period.
+- A cancelled or unpaid subscription puts the organization back on Free. Its data is kept; limits above Free stop new writes.
+- `GET https://control.cxt2.xyz/api/billing/stripe` (an operator session) shows the mode (`test` or `live`), the webhook and the synced
+  plans, never a secret.
+
+Three settings live in the Stripe Dashboard, not here: Billing, Revenue recovery, Retries ("cancel the subscription" after the last
+retry); whether Stripe also mails failed payments; and the business name and branding of Checkout and the portal.
+
+Going live is a key change only: put the live key in `STRIPE_SECRET_KEY` and deploy. The next sync makes the live products, prices,
+portal and webhook. Test and live never mix: each keeps its own ids, and an event from the other mode is refused.
+
+### Sign-in pages
+
+ThunderID keeps every account and password. What people see when they sign in is set by two values:
+
+| `identity.customGate` | Sign-in, sign-up and recovery pages |
+|---|---|
+| `false` (default) | ThunderID's own pages at `thunder.cxt2.xyz/gate`, with our theme, logo and texts |
+| `true` | Our own pages at `console.cxt2.xyz/gate`. The browser talks to ThunderID directly, so a password never passes through the gateway |
+
+After each install and upgrade a short job (`thunderid.branding`) puts the theme, the layout, our sign-in, sign-up and recovery flows,
+the console's origin (CORS) and the mail connection into ThunderID, and points the two console apps at them. It changes no account.
+
+To switch to our pages, set both of these and deploy. ThunderID restarts once; nothing else changes.
+
+```yaml
+identity: {customGate: true}
+thunderid:
+  configuration:
+    gateClient: {scheme: https, hostname: console.cxt2.xyz, port: 443, path: /gate}
+```
+
+The chart refuses one without the other. The setting is global in ThunderID: its own admin console signs in through our pages too,
+and hands over to ThunderID's pages for anything ours do not show. To go back, set `customGate: false` and remove `gateClient.hostname`.
+
+If a browser refuses the calls to ThunderID (CORS), set `identity.sameOriginFlow: true`: the console host then forwards ThunderID's
+sign-in calls itself. The sign-up page links to `identity.termsUrl` and `identity.privacyUrl` (`https://cxt2.xyz/terms` and
+`/privacy` by default; both pages must exist). `identity.verifyEmail: true` asks new accounts for a mailed code, once mail from
+ThunderID is tested.
 
 ### 3. Check
 
@@ -168,10 +227,16 @@ kubectl -n saas get secret openobserve-auth -o jsonpath='{.data.ZO_ROOT_USER_PAS
 | Control plane sign-in refused | `kubectl -n saas logs job/thunderid-setup` |
 | A pod stays `ContainerCreating` on R2 | R2 token or `R2_ACCOUNT_ID`: `kubectl -n kube-system logs ds/csi-s3` |
 | No mail | `kubectl -n saas logs deploy/control`; the sender's domain must be verified in Resend |
+| A plan does not change after a payment | `GET /api/billing/stripe`: `webhook.ok`, and the last event time; then the control plane's log |
+| Sign-in pages look like ThunderID's | `identity.customGate` is off, or the branding job failed: `kubectl -n saas get jobs` and its log |
+| The chart refuses `customGate` | Set `thunderid.configuration.gateClient.hostname` to the console host as shown above |
 | Down after a restart | `kubectl -n saas get pods`; `postgres-0`, or `DB_DSN` when set, must be reachable |
 
 ## Not covered yet
 
 - R2 has only been checked by rendering the chart. Watch the first volume bind on a real deploy.
-- A full browser sign-in through the ThunderID clients has not been run. The clients are made on the first install only; change them later in ThunderID.
+- A full browser sign-in through the ThunderID clients has not been run. The clients are made on the first install only; the branding job updates them on every upgrade.
+- Our own sign-in pages (`identity.customGate: true`) have been checked against ThunderID's API in the test cluster, not in a real browser. Try sign-in, sign-up, password recovery, the control plane and ThunderID's admin console right after switching.
+- Stripe has only run against test fakes. Run a test-mode Checkout, a downgrade and a cancellation (with a Stripe test clock) before the live key.
+- The control plane is one replica with one state document. Webhooks rely on that; two replicas would need a database lock first.
 - One node is one point of failure. Use a managed PostgreSQL and back up the bucket and the database.

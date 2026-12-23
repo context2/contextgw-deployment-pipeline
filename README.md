@@ -38,7 +38,8 @@ In Settings, Environments, make an environment named `production` and add these.
 | `R2_ACCESS_KEY_ID` | R2 access key |
 | `R2_SECRET_ACCESS_KEY` | R2 secret key |
 | `R2_ACCOUNT_ID` | R2 account |
-| `STRIPE_SECRET_KEY` | Stripe invoices |
+| `STRIPE_SECRET_KEY` | Stripe subscriptions and invoices (test key first) |
+| `STRIPE_WEBHOOK_SECRET` | Optional: only for a webhook made by hand |
 | `TYPESAFE_API_KEY` | The gateway's AI provider key |
 | `THUNDER_ADMIN_PASSWORD` | ThunderID admin password |
 | `GHCR_PULL_TOKEN` | Private image pulls |
@@ -62,7 +63,7 @@ Actions, `deploy`, Run workflow: a chart version such as `0.1.0` (or `local` for
 
 The logins arrive in the chat space. Open `https://control.cxt2.xyz` and sign in with the ThunderID admin login: the first person to sign in becomes the admin.
 
-A person who signs in to the gateway console becomes a tenant with a workspace of their own (up to 3 organizations); see [Tenants](GUIDE.md#tenants).
+A person who signs in to the gateway console becomes a tenant with a main organization of their own (up to 3 organizations, each on its own plan); see [Tenants](GUIDE.md#tenants). Customers manage plans and billing at `https://control.cxt2.xyz/account`; see [Billing with Stripe](GUIDE.md#billing-with-stripe) and [Sign-in pages](GUIDE.md#sign-in-pages).
 
 The full walkthrough is in [GUIDE.md](GUIDE.md).
 
