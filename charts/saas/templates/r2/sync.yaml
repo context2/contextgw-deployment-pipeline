@@ -75,7 +75,7 @@ spec:
     metadata:
       labels: {app.kubernetes.io/name: r2-restore, app.kubernetes.io/instance: {{ .Release.Name }}}
     spec:
-      restartPolicy: OnFailure
+      restartPolicy: Never
       {{- if $cpSecret }}
       serviceAccountName: r2-restore
       {{- else }}
@@ -154,7 +154,7 @@ spec:
     metadata:
       labels: {app.kubernetes.io/name: r2-restore, app.kubernetes.io/instance: {{ .Release.Name }}}
     spec:
-      restartPolicy: OnFailure
+      restartPolicy: Never
       automountServiceAccountToken: false
       enableServiceLinks: false
       securityContext:
