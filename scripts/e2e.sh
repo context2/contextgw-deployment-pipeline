@@ -94,6 +94,11 @@ users_token() { curl -sS -u "$USERS_ID:$USERS_SECRET" -d grant_type=client_crede
 users_token | jq -c '{error, error_description, scope, token_type}' || true
 check "the Users client gets a token with client credentials" "users_token | jq -e .access_token"
 
+section "A person can start a sign-in at both clients"
+sign_in() { curl -sS -o /dev/null -w '%{http_code} %{redirect_url}' "http://127.0.0.1:$TH/oauth2/authorize?response_type=code&client_id=$1&redirect_uri=$2&scope=openid&state=s&code_challenge=E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM&code_challenge_method=S256"; }
+check "the gateway console's client sends a person to the sign-in page" "sign_in contextgw-console https://console.cxt2.xyz/console/callback | grep -E '^30[0-9] ' | grep -vq 'error='"
+check "the control plane's client sends a person to the sign-in page" "sign_in contextgw-control https://control.cxt2.xyz/auth/callback | grep -E '^30[0-9] ' | grep -vq 'error='"
+
 section "The control plane manages the gateway"
 check "the bootstrap registered the gateway and it is connected" \
   "wait_for gw 60 \"[ \\\"\\\$(curl -fsS http://127.0.0.1:$CP/api/overview | jq -r '.gateways[0].connected')\\\" = true ]\""
