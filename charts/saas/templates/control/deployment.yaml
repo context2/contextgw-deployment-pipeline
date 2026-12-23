@@ -87,6 +87,8 @@ spec:
             - {name: CP_IDP_RESOURCE, value: {{ .Values.controlPlane.idp.resource | quote }}}
             {{- end }}
             - {name: CP_IDP_CLIENT_ID, value: {{ .Values.controlPlane.idp.clientId | quote }}}
+            # the organizational unit that holds the agent identities the control plane creates in ThunderID
+            - {name: CP_IDP_AGENT_OU, value: {{ .Values.controlPlane.idp.agentOu | default "01900000-0000-7000-8000-000000000001" | quote }}}
             - name: CP_IDP_CLIENT_SECRET
               valueFrom: {secretKeyRef: {name: {{ include "control.idpSecret" . }}, key: CP_IDP_CLIENT_SECRET}}
             {{- end }}
