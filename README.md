@@ -21,8 +21,8 @@
 - A K3s server: 2 vCPU and 4 GB minimum, 4 vCPU and 8 GB recommended.
 - Four DNS `A` records to the server: `console`, `control`, `thunder`, `obs` under `cxt2.xyz`.
 - Ports 80 and 443 open.
-- `DB_DSN` (optional): leave empty to use the PostgreSQL in the cluster (postgres-0, database contextgw, kept on its volume, on R2 when R2 is set); or a DSN such as `postgresql://user:pass@host:5432/contextgw` (needs pgvector).
-- R2 (optional): with the R2 secrets set, all data lives in the bucket under `postgres/`, `gateway/`, `openobserve/`, `thunder/certs/` and `thunder/secrets/`, none on the node's disk. The R2 token needs Object Read & Write on the bucket.
+- `DB_DSN` (optional): leave empty to use the PostgreSQL in the cluster (postgres-0, database contextgw, kept on its volume, copied to R2 when R2 is set); or a DSN such as `postgresql://user:pass@host:5432/contextgw` (needs pgvector).
+- R2 (optional): with the R2 secrets set, the data stays on the node's disk and is copied to the bucket every 15 minutes, so at most one interval is lost. A fresh server restores from the bucket on its first install. See [Backups on R2](GUIDE.md#backups-on-r2). The R2 token needs Object Read & Write on the bucket.
 
 **2. Secrets and variables**
 
@@ -48,6 +48,8 @@ In Settings, Environments, make an environment named `production` and add these.
 | `LETSENCRYPT_EMAIL` | Required. Certificate account |
 | `MAIL_FROM` | Required. Verified sender |
 | `R2_BUCKET` | R2 bucket, default `contextgw` |
+| `R2_MODE` | `sync` (default) or `mount` |
+| `R2_SYNC_SCHEDULE` | Cron, default `*/15 * * * *` |
 | `DOMAIN_CONSOLE`, `DOMAIN_CONTROL`, `DOMAIN_THUNDERID`, `DOMAIN_OBS` | Other public names |
 
 Make the Fernet key with:
