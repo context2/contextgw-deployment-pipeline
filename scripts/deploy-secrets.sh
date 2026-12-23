@@ -19,7 +19,7 @@ OUT=${2:?values file}
 kubectl create namespace "$NS" --dry-run=client -o yaml | kubectl apply -f -
 
 # the lines under each top-level key; each key is written once, since a values file keeps only the last of a repeated key
-gateway="" controlplane="" thunderid="" thunderdeploy="" storage=""
+gateway="" controlplane="" thunderid="" thunderdeploy="" storage="" postgres="" openobserve=""
 
 # a Secret from the variables that are set; the names of the keys are the variables'
 secret() {
@@ -52,7 +52,11 @@ fi
 if [ -n "${R2_ACCESS_KEY_ID:-}" ] && [ -n "${R2_SECRET_ACCESS_KEY:-}" ] && [ -n "${R2_ACCOUNT_ID:-}" ]; then
   # every volume is a prefix in the bucket: postgres/, gateway/, openobserve/, thunder/certs/, thunder/secrets/
   storage+="  r2: {enabled: true, bucket: \"${R2_BUCKET:-contextgw}\"}"$'\n'
-  gateway+=$'  persistence: {accessMode: ReadWriteMany}\n'
+  # a bucket needs no big volumes: 2Gi each is the most
+  storage+=$'  postgres: {size: 2Gi}\n  gateway: {size: 2Gi}\n  openobserve: {size: 2Gi}\n'
+  gateway+=$'  persistence: {accessMode: ReadWriteMany, size: 2Gi}\n'
+  postgres+=$'  persistence: {size: 2Gi}\n'
+  openobserve+=$'  persistence: {size: 2Gi}\n'
   thunderid+=$'  certs: {persistence: {storageClass: r2-static}}\n  secrets: {persistence: {storageClass: r2-static}}\n'
   thunderdeploy+=$'    securityContext: {enableFsGroup: false}\n'
 fi
@@ -76,5 +80,7 @@ fi
   [ -z "$gateway" ] || printf 'gateway:\n%s' "$gateway"
   [ -z "$controlplane" ] || printf 'controlPlane:\n%s' "$controlplane"
   [ -z "$thunderid" ] || printf 'thunderid:\n%s' "$thunderid"
+  [ -z "$postgres" ] || printf 'postgres:\n%s' "$postgres"
+  [ -z "$openobserve" ] || printf 'openobserve:\n%s' "$openobserve"
 } > "$OUT"
 echo "values written to $OUT:"; cat "$OUT"
