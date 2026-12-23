@@ -47,6 +47,12 @@ jobs:
           [ "$(echo "$out" | grep -c 'driver: ru.yandex.s3.csi')" = 5 ]
           [ "$(echo "$out" | grep -cE 'storageClassName: "?r2-static"?$')" = 10 ]   # five volumes and their five claims
           ! echo "$out" | grep -E 'local-path|hostPath'
+      - name: In R2 mode without r2.postgres, PostgreSQL stays on the local disk
+        run: |
+          out=$(helm template contextgw charts/saas -n saas -f ci/values-r2.yaml --set storage.r2.postgres=false)
+          ! echo "$out" | grep -q "volumeHandle: contextgw/postgres$"
+          [ "$(echo "$out" | grep -c 'driver: ru.yandex.s3.csi')" = 4 ]
+          echo "$out" | awk '/^kind: StatefulSet/{n=0} /name: postgres$/{n=1} n&&/storageClassName/{print}' | grep -q local-path
       - name: Without a sign-in the control plane is not installed
         run: |
           out=$(helm template contextgw charts/saas -n saas --set controlPlane.enabled=false)

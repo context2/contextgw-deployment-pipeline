@@ -38,8 +38,9 @@ before the first deploy; certificates are not issued until they resolve.
 **A Google Chat space** with an incoming webhook, for the logins.
 
 **Cloudflare R2 (optional):** a bucket (for example `contextgw`) and an API token with Object Read & Write on it. With the R2 secrets
-set, all data lives in the bucket, nothing on the node's disk: `postgres/`, `gateway/`, `openobserve/`, `thunder/certs/` and
-`thunder/secrets/`. Turning R2 on for a release that already has data needs a fresh install; the data is not copied.
+set, the gateway, OpenObserve and ThunderID keep their data in the bucket: `gateway/`, `openobserve/`, `thunder/certs/` and
+`thunder/secrets/`. PostgreSQL stays on the node's local disk: on a bucket its first start takes over an hour. Turning R2 on for a
+release that already has data needs a fresh install; the data is not copied. There is no backup of PostgreSQL: if the server's disk is lost, so is the database (use `DB_DSN` for a managed database).
 
 **Images and chart:** `ghcr.io/context2/contextgw`, `ghcr.io/context2/contextgw-cp` and `oci://ghcr.io/context2/charts/saas`.
 Make the three packages public, or set `GHCR_PULL_TOKEN` (a token with `read:packages`).

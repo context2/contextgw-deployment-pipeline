@@ -50,12 +50,11 @@ if THUNDER_PASSWORD=${THUNDER_ADMIN_PASSWORD:-} && password=$THUNDER_PASSWORD se
   thunderid+=$'  setup:\n    admin: {passwordRef: {name: thunderid-admin, key: password}}\n'
 fi
 if [ -n "${R2_ACCESS_KEY_ID:-}" ] && [ -n "${R2_SECRET_ACCESS_KEY:-}" ] && [ -n "${R2_ACCOUNT_ID:-}" ]; then
-  # every volume is a prefix in the bucket: postgres/, gateway/, openobserve/, thunder/certs/, thunder/secrets/
+  # these volumes are prefixes in the bucket: gateway/, openobserve/, thunder/certs/, thunder/secrets/; PostgreSQL stays on the local disk
   storage+="  r2: {enabled: true, bucket: \"${R2_BUCKET:-contextgw}\"}"$'\n'
   # a bucket needs no big volumes: 2Gi each is the most
-  storage+=$'  postgres: {size: 2Gi}\n  gateway: {size: 2Gi}\n  openobserve: {size: 2Gi}\n'
+  storage+=$'  gateway: {size: 2Gi}\n  openobserve: {size: 2Gi}\n'
   gateway+=$'  persistence: {accessMode: ReadWriteMany, size: 2Gi}\n'
-  postgres+=$'  persistence: {size: 2Gi}\n'
   openobserve+=$'  persistence: {size: 2Gi}\n'
   thunderid+=$'  certs: {persistence: {storageClass: r2-static}}\n  secrets: {persistence: {storageClass: r2-static}}\n'
   thunderdeploy+=$'    securityContext: {enableFsGroup: false}\n'

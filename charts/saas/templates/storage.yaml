@@ -98,12 +98,12 @@ spec:
 {{- fail "with storage.r2 set thunderid.deployment.securityContext.enableFsGroup to false: the R2 mounts carry their owner" }}
 {{- end }}
 {{- $pg := lookup "v1" "PersistentVolumeClaim" $ns "data-postgres-0" }}
-{{- if and $pg (ne (default "" $pg.spec.storageClassName) $r.className) }}
+{{- if and $r.postgres $pg (ne (default "" $pg.spec.storageClassName) $r.className) }}
 {{- fail (printf "this release keeps its data on %s; R2 needs a fresh install, the data is not copied: uninstall, delete the PVCs in %s, install again" (default "the default class" $pg.spec.storageClassName) $ns) }}
 {{- end }}
 {{- $gw := $.Values.gateway.persistence }}
 {{- $volumes := list
-  (dict "name" "postgres" "size" $.Values.postgres.persistence.size "claim" "data-postgres-0" "uid" 999 "access" "ReadWriteOnce" "on" true)
+  (dict "name" "postgres" "size" $.Values.postgres.persistence.size "claim" "data-postgres-0" "uid" 999 "access" "ReadWriteOnce" "on" $r.postgres)
   (dict "name" "gateway" "size" $gw.size "claim" "contextgw-data" "uid" 10001 "access" $gw.accessMode "on" (and $gw.enabled (not $gw.existingClaim)))
   (dict "name" "openobserve" "size" $.Values.openobserve.persistence.size "claim" "data-openobserve-0" "uid" 10001 "access" "ReadWriteOnce" "on" $.Values.openobserve.enabled)
   (dict "name" "thunderid-certs" "prefix" "thunder/certs" "size" $.Values.thunderid.certs.persistence.size "claim" "thunderid-certs-pvc" "uid" 10001 "access" "ReadWriteOnce" "on" true)

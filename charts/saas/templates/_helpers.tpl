@@ -10,7 +10,7 @@
 
 {{/* The class a claim asks for: the R2 volumes' class in R2 mode, else its own or the chart's */}}
 {{- define "saas.storageClass" -}}
-{{- if .root.Values.storage.r2.enabled -}}
+{{- if and .root.Values.storage.r2.enabled (or (not .pg) .root.Values.storage.r2.postgres) -}}
 {{- .root.Values.storage.r2.className -}}
 {{- else -}}
 {{- default .root.Values.storage.className .class -}}

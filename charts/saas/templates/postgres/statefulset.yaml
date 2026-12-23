@@ -25,7 +25,7 @@ spec:
         runAsNonRoot: true
         runAsUser: 999
         runAsGroup: 999
-        {{- if not .Values.storage.r2.enabled }}
+        {{- if not (and .Values.storage.r2.enabled .Values.storage.r2.postgres) }}
         # on R2 the mount already has the owner; a recursive change of group there would fail or be slow
         fsGroup: 999
         fsGroupChangePolicy: OnRootMismatch
@@ -87,7 +87,7 @@ spec:
         name: data
       spec:
         accessModes: [ReadWriteOnce]
-        {{- with include "saas.storageClass" (dict "root" $ "class" .Values.postgres.persistence.storageClass) }}
+        {{- with include "saas.storageClass" (dict "root" $ "pg" true "class" .Values.postgres.persistence.storageClass) }}
         storageClassName: {{ . | quote }}
         {{- end }}
         resources:
