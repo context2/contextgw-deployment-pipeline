@@ -5,7 +5,9 @@
 #
 #   RESEND_API_KEY                                    mail over Resend
 #   CP_SECRET_KEY                                     a Fernet key that encrypts the gateways' secrets at rest
-#   STRIPE_SECRET_KEY                                 invoices in Stripe
+#   STRIPE_SECRET_KEY                                 Stripe: subscriptions, the billing portal and invoices (a test or live key)
+#   STRIPE_WEBHOOK_SECRET                             optional; only for a webhook endpoint made by hand in Stripe, otherwise the
+#                                                     control plane registers its own at https://<control>/api/public/stripe/webhook
 #   TYPESAFE_API_KEY                                  the gateway's intelligence provider
 #   THUNDER_ADMIN_PASSWORD                            ThunderID's first admin password (otherwise it is generated)
 #   R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, R2_ACCOUNT_ID   Cloudflare R2: every volume lives in the bucket, one prefix each
@@ -39,7 +41,9 @@ fi
 if secret control-encryption CP_SECRET_KEY; then
   controlplane+=$'  encryption: {existingSecret: control-encryption}\n'
 fi
-if STRIPE_KEY=${STRIPE_SECRET_KEY:-} && CP_STRIPE_KEY=$STRIPE_KEY secret control-stripe CP_STRIPE_KEY; then
+# the webhook secret goes in the same Secret, and only with a key: without one there is no billing to sign for
+if [ -n "${STRIPE_SECRET_KEY:-}" ] && CP_STRIPE_KEY=$STRIPE_SECRET_KEY CP_STRIPE_WEBHOOK_SECRET=${STRIPE_WEBHOOK_SECRET:-} \
+    secret control-stripe CP_STRIPE_KEY CP_STRIPE_WEBHOOK_SECRET; then
   controlplane+=$'  stripe: {existingSecret: control-stripe}\n'
 fi
 # the gateway's intelligence provider key

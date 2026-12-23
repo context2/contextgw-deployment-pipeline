@@ -40,6 +40,11 @@ spec:
             - {name: CP_ISSUER, value: {{ .Values.controlPlane.issuer | quote }}}
             - {name: CP_BASE_URL, value: {{ required "controlPlane.baseUrl is the address of the console" .Values.controlPlane.baseUrl | quote }}}
             - {name: CP_POLL_SECONDS, value: {{ .Values.controlPlane.pollSeconds | quote }}}
+            # where the portal and the mails send people to the gateway console
+            - {name: CP_CONSOLE_URL, value: {{ .Values.controlPlane.mail.consoleUrl | default (printf "https://%s" .Values.domains.console) | quote }}}
+            {{- if not .Values.controlPlane.portal }}
+            - {name: CP_PORTAL, value: "off"}
+            {{- end }}
             - name: CP_DSN
               valueFrom: {secretKeyRef: {name: {{ include "control.dbSecret" . }}, key: {{ .Values.gateway.database.key }}}}
             {{- if .Values.controlPlane.auth.disabled }}
@@ -87,7 +92,6 @@ spec:
             - {name: CP_SMTP_SECURITY, value: {{ .security | quote }}}
             - {name: CP_MAIL_FROM, value: {{ .from | quote }}}
             - {name: CP_MAIL_TRANSPORT, value: {{ .transport | quote }}}
-            - {name: CP_CONSOLE_URL, value: {{ .consoleUrl | quote }}}
             - {name: CP_SUPPORT_EMAIL, value: {{ .supportEmail | quote }}}
             {{- if .replyTo }}
             - {name: CP_MAIL_REPLY_TO, value: {{ .replyTo | quote }}}
@@ -103,6 +107,9 @@ spec:
             {{- if .Values.controlPlane.stripe.existingSecret }}
             - name: CP_STRIPE_KEY
               valueFrom: {secretKeyRef: {name: {{ .Values.controlPlane.stripe.existingSecret }}, key: CP_STRIPE_KEY}}
+            # optional: only when the webhook endpoint was made by hand; otherwise the control plane registers its own
+            - name: CP_STRIPE_WEBHOOK_SECRET
+              valueFrom: {secretKeyRef: {name: {{ .Values.controlPlane.stripe.existingSecret }}, key: CP_STRIPE_WEBHOOK_SECRET, optional: true}}
             {{- end }}
             {{- if .Values.controlPlane.encryption.existingSecret }}
             - name: CP_SECRET_KEY
