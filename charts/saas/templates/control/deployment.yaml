@@ -57,8 +57,10 @@ spec:
             - name: CP_SESSION_SECRET
               valueFrom: {secretKeyRef: {name: {{ include "control.authSecret" . }}, key: CP_SESSION_SECRET}}
             {{- end }}
-            {{- if .Values.controlPlane.signupGateway }}
-            - {name: CP_SIGNUP_GATEWAY, value: {{ .Values.controlPlane.signupGateway | quote }}}
+            {{- $signup := .Values.controlPlane.signupGateway }}
+            {{- if and (not $signup) .Values.controlPlane.signup .Values.bootstrap.registerGateway }}{{- $signup = .Values.bootstrap.gatewayId }}{{- end }}
+            {{- if $signup }}
+            - {name: CP_SIGNUP_GATEWAY, value: {{ $signup | quote }}}
             {{- end }}
             {{- if .Values.bootstrap.registerGateway }}
             # the gateway beside it, registered once at start; the poller connects it

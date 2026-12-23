@@ -143,6 +143,12 @@ for path in /cx/v1/openapi.json /cx/v1/docs /.well-known/context-provider /.well
 done
 check "the token key set stays public" "[ \"\$(call GET http://127.0.0.1:$GW/.well-known/jwks.json)\" = 200 ]"
 
+section "A customer can sign up for the SaaS"
+signup=$(call POST "http://127.0.0.1:$CP/api/public/signup" -H 'content-type: application/json' -d '{"tenant_id":"selfserve","name":"Self Serve","email":"first.owner@example.com"}')
+check "sign-up creates a tenant and a first token (HTTP 201)" "[ $signup = 201 ] && jq -e '.token // .access_token // .tenant_id' $body"
+check "the welcome mail reaches the person who signed up" "wait_for welcome 60 \"mails | jq -e '[.messages[]|select(.To[0].Address==\\\"first.owner@example.com\\\")]|length>0'\""
+check "the new tenant is on the Basic plan" "[ \"\$(call GET http://127.0.0.1:$CP/api/tenants)\" = 200 ] && jq -e '.tenants[]|select(.tenant_id==\"selfserve\")|.plan_id==\"basic\"' $body"
+
 section "A customer sees none of what runs underneath"
 auth=(-H "Authorization: Bearer $TOKEN")
 status=$(call GET "http://127.0.0.1:$GW/cx/v1/capabilities" "${auth[@]}")
