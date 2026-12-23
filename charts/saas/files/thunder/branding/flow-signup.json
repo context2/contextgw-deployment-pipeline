@@ -1,0 +1,199 @@
+{
+  "_license": "Copyright 2026 CXT2. SPDX-License-Identifier: LicenseRef-CXT2-Proprietary",
+  "resource_type": "flow",
+  "id": "0193c7a0-c200-7000-8000-000000000012",
+  "ouHandle": "default",
+  "name": "Context Gateway Sign Up",
+  "handle": "cxt2-signup",
+  "flowType": "REGISTRATION",
+  "nodes": [
+    {"id": "start", "type": "START", "onSuccess": "user_type_resolver"},
+    {
+      "id": "user_type_resolver",
+      "type": "TASK_EXECUTION",
+      "executor": {"name": "UserTypeResolver"},
+      "onSuccess": "prompt_account"
+    },
+    {
+      "id": "prompt_account",
+      "type": "PROMPT",
+      "meta": {
+        "components": [
+          {
+            "id": "image",
+            "type": "IMAGE",
+            "category": "DISPLAY",
+            "resourceType": "ELEMENT",
+            "src": "{{ meta(application.logoUrl) }}",
+            "alt": "Context Gateway",
+            "height": "40",
+            "width": ""
+          },
+          {
+            "id": "heading_account",
+            "type": "TEXT",
+            "align": "center",
+            "variant": "HEADING_1",
+            "label": "Create your account"
+          },
+          {
+            "id": "block_account",
+            "type": "BLOCK",
+            "components": [
+              {
+                "id": "input_given_name",
+                "ref": "given_name",
+                "type": "TEXT_INPUT",
+                "required": true,
+                "label": "First name",
+                "placeholder": "Ada"
+              },
+              {
+                "id": "input_family_name",
+                "ref": "family_name",
+                "type": "TEXT_INPUT",
+                "required": true,
+                "label": "Last name",
+                "placeholder": "Lovelace"
+              },
+              {
+                "id": "input_email",
+                "ref": "email",
+                "type": "EMAIL_INPUT",
+                "required": true,
+                "label": "Work email",
+                "placeholder": "you@company.com"
+              },
+              {
+                "id": "input_password",
+                "ref": "password",
+                "type": "PASSWORD_INPUT",
+                "required": true,
+                "label": "Password",
+                "placeholder": "8+ characters"
+              },
+              {
+                "id": "rich_text_terms",
+                "type": "RICH_TEXT",
+                "category": "DISPLAY",
+                "resourceType": "ELEMENT",
+                "label": {
+                  "_join": [
+                    "<p data-component-ref=\"terms\"><span>By creating an account you agree to the </span>",
+                    "<a href=\"${TERMS_URL}\" target=\"_blank\">Terms</a><span> and </span>",
+                    "<a href=\"${PRIVACY_URL}\" target=\"_blank\">Privacy Policy</a><span>.</span></p>"
+                  ]
+                }
+              },
+              {
+                "id": "action_create",
+                "type": "ACTION",
+                "label": "Create account",
+                "variant": "PRIMARY",
+                "eventType": "SUBMIT"
+              }
+            ]
+          },
+          {
+            "id": "rich_text_signin",
+            "type": "RICH_TEXT",
+            "category": "DISPLAY",
+            "resourceType": "ELEMENT",
+            "action": {"ref": "action_signin"},
+            "label": {
+              "_join": [
+                "<p data-component-ref=\"sign-in-link\"><span>Have an account? </span>",
+                "<a href=\"#\" data-action-ref=\"action_signin\">Sign in</a></p>"
+              ]
+            }
+          }
+        ]
+      },
+      "prompts": [
+        {
+          "inputs": [
+            {"ref": "input_given_name", "identifier": "given_name", "type": "TEXT_INPUT", "required": true},
+            {"ref": "input_family_name", "identifier": "family_name", "type": "TEXT_INPUT", "required": true},
+            {
+              "ref": "input_email",
+              "identifier": "email",
+              "type": "EMAIL_INPUT",
+              "required": true,
+              "validation": [
+                {
+                  "type": "regex",
+                  "value": "^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}$",
+                  "message": "Enter a valid email address."
+                }
+              ]
+            },
+            {
+              "ref": "input_password",
+              "identifier": "password",
+              "type": "PASSWORD_INPUT",
+              "required": true,
+              "validation": [
+                {"type": "minLength", "value": 8, "message": "Use at least 8 characters."},
+                {"type": "maxLength", "value": 128, "message": "Use at most 128 characters."}
+              ]
+            },
+            {"ref": "input_username", "identifier": "username", "type": "TEXT_INPUT", "required": false}
+          ],
+          "action": {"ref": "action_create", "nextNode": "check_uniqueness"}
+        },
+        {"action": {"ref": "action_signin", "nextNode": "call_authentication"}}
+      ]
+    },
+    {
+      "id": "check_uniqueness",
+      "type": "TASK_EXECUTION",
+      "executor": {"name": "AttributeUniquenessValidator"},
+      "onSuccess": "provisioning",
+      "onIncomplete": "prompt_account"
+    },
+    {
+      "id": "provisioning",
+      "type": "TASK_EXECUTION",
+      "executor": {"name": "ProvisioningExecutor"},
+      "onSuccess": "end",
+      "onIncomplete": "prompt_missing"
+    },
+    {
+      "id": "prompt_missing",
+      "type": "PROMPT",
+      "meta": {
+        "components": [
+          {
+            "id": "heading_missing",
+            "type": "TEXT",
+            "align": "center",
+            "variant": "HEADING_1",
+            "label": "A few more details"
+          },
+          {
+            "id": "block_missing",
+            "type": "BLOCK",
+            "components": [
+              {"id": "dynamic_inputs", "type": "DYNAMIC_INPUT_PLACEHOLDER"},
+              {
+                "id": "action_missing",
+                "type": "ACTION",
+                "label": "Continue",
+                "variant": "PRIMARY",
+                "eventType": "SUBMIT"
+              }
+            ]
+          }
+        ]
+      },
+      "prompts": [{"inputs": [], "action": {"ref": "action_missing", "nextNode": "provisioning"}}]
+    },
+    {
+      "id": "call_authentication",
+      "type": "CALL",
+      "flow": {"ref": "0193c7a0-c200-7000-8000-000000000011"},
+      "onSuccess": "end"
+    },
+    {"id": "end", "type": "END"}
+  ]
+}

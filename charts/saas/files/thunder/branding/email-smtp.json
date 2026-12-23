@@ -1,0 +1,12 @@
+{
+  "_license": "Copyright 2026 CXT2. SPDX-License-Identifier: LicenseRef-CXT2-Proprietary",
+  "name": "Context Gateway mail",
+  "description": "Recovery and verification mail, sent through Resend",
+  "ouId": "01900000-0000-7000-8000-000000000001",
+  "host": "${SMTP_HOST}",
+  "port": "${SMTP_PORT}",
+  "fromAddress": "${MAIL_FROM_ADDRESS}",
+  "fromName": "${MAIL_FROM_NAME}",
+  "tls": "${SMTP_TLS}",
+  "authentication": {"type": "basic", "properties": {"username": "resend", "password": "${RESEND_API_KEY}"}}
+}

@@ -1,0 +1,44 @@
+{
+  "_license": "Copyright 2026 CXT2. SPDX-License-Identifier: LicenseRef-CXT2-Proprietary",
+  "resource_type": "theme",
+  "id": "0193c7a0-c200-7000-8000-000000000001",
+  "handle": "cxt2",
+  "displayName": "CXT2",
+  "description": "The Context Gateway look: Inter, the CXT2 blue and teal, rounded cards.",
+  "theme": {
+    "defaultColorScheme": "light",
+    "direction": "ltr",
+    "shape": {"borderRadius": 8},
+    "typography": {
+      "fontFamily": "'Inter Variable', Inter, system-ui, sans-serif",
+      "fontSize": 14,
+      "htmlFontSize": 16,
+      "fontWeightRegular": 400,
+      "fontWeightMedium": 500,
+      "fontWeightBold": 600,
+      "h1": {"fontSize": "1.5rem", "fontWeight": 600, "lineHeight": 1.25, "letterSpacing": "-0.3px"},
+      "h6": {"fontSize": "0.875rem", "fontWeight": 400, "lineHeight": 1.5},
+      "button": {"fontSize": "0.875rem", "fontWeight": 600, "textTransform": "none"}
+    },
+    "colorSchemes": {
+      "light": {
+        "palette": {
+          "mode": "light",
+          "primary": {"main": "#0044f4", "contrastText": "#ffffff"},
+          "secondary": {"main": "#00fabe", "contrastText": "#0b1020"},
+          "background": {"default": "#f7f8fa", "paper": "#ffffff"},
+          "text": {"primary": "#0b1020", "secondary": "#5b6272"}
+        }
+      },
+      "dark": {
+        "palette": {
+          "mode": "dark",
+          "primary": {"main": "#4d7dff", "contrastText": "#ffffff"},
+          "secondary": {"main": "#00fabe", "contrastText": "#0b1020"},
+          "background": {"default": "#0b0d12", "paper": "#14171f"},
+          "text": {"primary": "#e8eaf0", "secondary": "#9aa1b2"}
+        }
+      }
+    }
+  }
+}

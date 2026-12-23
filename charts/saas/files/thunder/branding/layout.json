@@ -1,0 +1,13 @@
+{
+  "_license": "Copyright 2026 CXT2. SPDX-License-Identifier: LicenseRef-CXT2-Proprietary",
+  "resource_type": "layout",
+  "id": "0193c7a0-c200-7000-8000-000000000002",
+  "handle": "cxt2",
+  "displayName": "CXT2",
+  "description": "A centred card with the Context Gateway mark on top.",
+  "layout": {
+    "showLogo": true,
+    "logoPosition": "top",
+    "header": {"logo": {"url": "https://${CONSOLE_HOST}/favicon.svg", "alt": "Context Gateway"}}
+  }
+}

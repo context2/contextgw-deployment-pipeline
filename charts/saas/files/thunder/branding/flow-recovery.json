@@ -1,0 +1,252 @@
+{
+  "_license": "Copyright 2026 CXT2. SPDX-License-Identifier: LicenseRef-CXT2-Proprietary",
+  "resource_type": "flow",
+  "id": "0193c7a0-c200-7000-8000-000000000013",
+  "ouHandle": "default",
+  "name": "Context Gateway Recovery",
+  "handle": "cxt2-recovery",
+  "flowType": "RECOVERY",
+  "nodes": [
+    {"id": "start", "type": "START", "onSuccess": "prompt_username"},
+    {
+      "id": "prompt_username",
+      "type": "PROMPT",
+      "meta": {
+        "components": [
+          {
+            "id": "image",
+            "type": "IMAGE",
+            "category": "DISPLAY",
+            "resourceType": "ELEMENT",
+            "src": "{{ meta(application.logoUrl) }}",
+            "alt": "Context Gateway",
+            "height": "40",
+            "width": ""
+          },
+          {
+            "id": "text_header_username",
+            "type": "TEXT",
+            "align": "center",
+            "variant": "HEADING_1",
+            "label": "Reset your password"
+          },
+          {
+            "id": "text_subtitle_username",
+            "type": "TEXT",
+            "variant": "HEADING_6",
+            "label": "We email you a link to choose a new one."
+          },
+          {
+            "id": "block_username",
+            "type": "BLOCK",
+            "components": [
+              {
+                "id": "input_username",
+                "ref": "username",
+                "type": "TEXT_INPUT",
+                "required": true,
+                "label": "Email",
+                "placeholder": "you@company.com"
+              },
+              {
+                "id": "action_submit_username",
+                "type": "ACTION",
+                "label": "Send reset link",
+                "variant": "PRIMARY",
+                "eventType": "SUBMIT"
+              }
+            ]
+          },
+          {
+            "id": "rich_text_signin",
+            "type": "RICH_TEXT",
+            "category": "DISPLAY",
+            "resourceType": "ELEMENT",
+            "action": {"ref": "action_signin"},
+            "label": {
+              "_join": [
+                "<p data-component-ref=\"sign-in-link\"><span>Remembered it? </span>",
+                "<a href=\"#\" data-action-ref=\"action_signin\">Sign in</a></p>"
+              ]
+            }
+          }
+        ]
+      },
+      "prompts": [
+        {
+          "inputs": [{"ref": "input_username", "identifier": "username", "type": "TEXT_INPUT", "required": true}],
+          "action": {"ref": "action_submit_username", "nextNode": "identify_user"}
+        },
+        {"action": {"ref": "action_signin", "nextNode": "call_authentication"}}
+      ]
+    },
+    {
+      "id": "identify_user",
+      "type": "TASK_EXECUTION",
+      "executor": {
+        "name": "IdentifyingExecutor",
+        "mode": "identify",
+        "inputs": [{"ref": "input_username", "identifier": "username", "type": "TEXT_INPUT", "required": true}]
+      },
+      "onSuccess": "generate_recovery_token",
+      "onFailure": "email_sent_status"
+    },
+    {
+      "id": "generate_recovery_token",
+      "type": "TASK_EXECUTION",
+      "properties": {"inviteBaseURL": "${RECOVERY_URL}"},
+      "executor": {"name": "InviteExecutor", "mode": "generate"},
+      "onSuccess": "send_recovery_email"
+    },
+    {
+      "id": "send_recovery_email",
+      "type": "TASK_EXECUTION",
+      "properties": {"emailTemplate": "password-recovery", "senderId": "${SENDER_ID}"},
+      "executor": {
+        "name": "EmailExecutor",
+        "mode": "send",
+        "inputs": [{"identifier": "email", "type": "EMAIL_INPUT", "required": true}]
+      },
+      "onSuccess": "email_sent_status",
+      "onFailure": "email_sent_status"
+    },
+    {
+      "id": "email_sent_status",
+      "type": "PROMPT",
+      "meta": {
+        "components": [
+          {
+            "id": "email_sent_heading",
+            "type": "TEXT",
+            "align": "center",
+            "variant": "HEADING_1",
+            "label": "Check your email"
+          },
+          {
+            "id": "email_sent_message",
+            "type": "TEXT",
+            "align": "center",
+            "variant": "HEADING_6",
+            "label": "If an account matches, a link is on its way. It works for 30 minutes."
+          }
+        ]
+      },
+      "message": "Check your email",
+      "next": "verify_recovery_token"
+    },
+    {
+      "id": "verify_recovery_token",
+      "type": "TASK_EXECUTION",
+      "executor": {
+        "name": "InviteExecutor",
+        "mode": "verify",
+        "inputs": [{"ref": "input_recovery_token", "identifier": "inviteToken", "type": "HIDDEN", "required": true}]
+      },
+      "onSuccess": "prompt_new_password"
+    },
+    {
+      "id": "prompt_new_password",
+      "type": "PROMPT",
+      "meta": {
+        "components": [
+          {
+            "id": "image",
+            "type": "IMAGE",
+            "category": "DISPLAY",
+            "resourceType": "ELEMENT",
+            "src": "{{ meta(application.logoUrl) }}",
+            "alt": "Context Gateway",
+            "height": "40",
+            "width": ""
+          },
+          {
+            "id": "text_header_password",
+            "type": "TEXT",
+            "align": "center",
+            "variant": "HEADING_1",
+            "label": "Choose a new password"
+          },
+          {
+            "id": "block_password",
+            "type": "BLOCK",
+            "components": [
+              {
+                "id": "input_new_password",
+                "ref": "password",
+                "type": "PASSWORD_INPUT",
+                "required": true,
+                "label": "New password",
+                "placeholder": "8+ characters"
+              },
+              {
+                "id": "action_submit_password",
+                "type": "ACTION",
+                "label": "Change password",
+                "variant": "PRIMARY",
+                "eventType": "SUBMIT"
+              }
+            ]
+          }
+        ]
+      },
+      "prompts": [
+        {
+          "inputs": [
+            {
+              "ref": "input_new_password",
+              "identifier": "password",
+              "type": "PASSWORD_INPUT",
+              "required": true,
+              "validation": [{"type": "minLength", "value": 8, "message": "Use at least 8 characters."}]
+            }
+          ],
+          "action": {"ref": "action_submit_password", "nextNode": "set_credential"}
+        }
+      ]
+    },
+    {
+      "id": "set_credential",
+      "type": "TASK_EXECUTION",
+      "executor": {"name": "CredentialSetter"},
+      "onSuccess": "release_account_locks",
+      "onIncomplete": "prompt_new_password"
+    },
+    {
+      "id": "release_account_locks",
+      "type": "TASK_EXECUTION",
+      "executor": {"name": "IdentityGovernanceExecutor", "mode": "unlock"},
+      "onSuccess": "recovery_complete"
+    },
+    {
+      "id": "recovery_complete",
+      "type": "PROMPT",
+      "meta": {
+        "components": [
+          {
+            "id": "recovery_complete_heading",
+            "type": "TEXT",
+            "align": "center",
+            "variant": "HEADING_1",
+            "label": "Password changed"
+          },
+          {
+            "id": "recovery_complete_message",
+            "type": "TEXT",
+            "align": "center",
+            "variant": "HEADING_6",
+            "label": "Sign in with your new password."
+          }
+        ]
+      },
+      "message": "Password changed",
+      "next": "end"
+    },
+    {
+      "id": "call_authentication",
+      "type": "CALL",
+      "flow": {"ref": "0193c7a0-c200-7000-8000-000000000011"},
+      "onSuccess": "end"
+    },
+    {"id": "end", "type": "END"}
+  ]
+}

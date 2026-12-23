@@ -1,0 +1,42 @@
+{
+  "_license": "Copyright 2026 CXT2. SPDX-License-Identifier: LicenseRef-CXT2-Proprietary",
+  "apps": [
+    {
+      "clientId": "${CONSOLE_CLIENT_ID}",
+      "name": "Context Gateway Console",
+      "secretEnv": "CONSOLE_CLIENT_SECRET",
+      "set": {
+        "themeId": "0193c7a0-c200-7000-8000-000000000001",
+        "layoutId": "0193c7a0-c200-7000-8000-000000000002",
+        "authFlowId": "0193c7a0-c200-7000-8000-000000000011",
+        "registrationFlowId": "0193c7a0-c200-7000-8000-000000000012",
+        "isRegistrationFlowEnabled": true,
+        "recoveryFlowId": "0193c7a0-c200-7000-8000-000000000013",
+        "isRecoveryFlowEnabled": true,
+        "url": "https://${CONSOLE_HOST}",
+        "logoUrl": "https://${CONSOLE_HOST}/favicon.svg",
+        "tosUri": "${TERMS_URL}",
+        "policyUri": "${PRIVACY_URL}"
+      },
+      "idTokenAttributes": ["given_name", "family_name"]
+    },
+    {
+      "clientId": "${CONTROL_CLIENT_ID}",
+      "name": "Context Gateway Control",
+      "secretEnv": "CONTROL_CLIENT_SECRET",
+      "set": {
+        "themeId": "0193c7a0-c200-7000-8000-000000000001",
+        "layoutId": "0193c7a0-c200-7000-8000-000000000002",
+        "authFlowId": "0193c7a0-c200-7000-8000-000000000011",
+        "registrationFlowId": "0193c7a0-c200-7000-8000-000000000012",
+        "recoveryFlowId": "0193c7a0-c200-7000-8000-000000000013",
+        "isRecoveryFlowEnabled": true,
+        "url": "https://${CONTROL_HOST}",
+        "logoUrl": "https://${CONSOLE_HOST}/favicon.svg",
+        "tosUri": "${TERMS_URL}",
+        "policyUri": "${PRIVACY_URL}"
+      },
+      "idTokenAttributes": ["given_name", "family_name"]
+    }
+  ]
+}

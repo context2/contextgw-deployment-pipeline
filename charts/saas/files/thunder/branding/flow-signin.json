@@ -1,0 +1,118 @@
+{
+  "_license": "Copyright 2026 CXT2. SPDX-License-Identifier: LicenseRef-CXT2-Proprietary",
+  "resource_type": "flow",
+  "id": "0193c7a0-c200-7000-8000-000000000011",
+  "ouHandle": "default",
+  "name": "Context Gateway Sign In",
+  "handle": "cxt2-signin",
+  "flowType": "AUTHENTICATION",
+  "nodes": [
+    {"id": "start", "type": "START", "onSuccess": "prompt_credentials"},
+    {
+      "id": "prompt_credentials",
+      "type": "PROMPT",
+      "meta": {
+        "components": [
+          {
+            "id": "image",
+            "type": "IMAGE",
+            "category": "DISPLAY",
+            "resourceType": "ELEMENT",
+            "src": "{{ meta(application.logoUrl) }}",
+            "alt": "Context Gateway",
+            "height": "40",
+            "width": ""
+          },
+          {"id": "text_001", "type": "TEXT", "align": "center", "variant": "HEADING_1", "label": "Sign in"},
+          {
+            "id": "block_001",
+            "type": "BLOCK",
+            "components": [
+              {
+                "id": "input_001",
+                "ref": "username",
+                "type": "TEXT_INPUT",
+                "required": true,
+                "label": "Email or username",
+                "placeholder": "you@company.com"
+              },
+              {
+                "id": "input_002",
+                "ref": "password",
+                "type": "PASSWORD_INPUT",
+                "required": true,
+                "label": "Password",
+                "placeholder": ""
+              },
+              {
+                "id": "rich_text_forgot_password",
+                "type": "RICH_TEXT",
+                "category": "DISPLAY",
+                "resourceType": "ELEMENT",
+                "action": {"ref": "action_forgot_password"},
+                "label": {
+                  "_join": [
+                    "<p data-component-ref=\"recovery-link\">",
+                    "<a href=\"#\" data-action-ref=\"action_forgot_password\">Forgot password?</a></p>"
+                  ]
+                }
+              },
+              {"id": "action_001", "type": "ACTION", "label": "Sign in", "variant": "PRIMARY", "eventType": "SUBMIT"}
+            ]
+          },
+          {
+            "id": "rich_text_signup",
+            "type": "RICH_TEXT",
+            "category": "DISPLAY",
+            "resourceType": "ELEMENT",
+            "action": {"ref": "action_signup"},
+            "label": {
+              "_join": [
+                "<p data-component-ref=\"self-sign-up-link\"><span>New here? </span>",
+                "<a href=\"#\" data-action-ref=\"action_signup\">Create account</a></p>"
+              ]
+            }
+          }
+        ]
+      },
+      "prompts": [
+        {
+          "inputs": [
+            {"ref": "input_001", "identifier": "username", "type": "TEXT_INPUT", "required": true},
+            {"ref": "input_002", "identifier": "password", "type": "PASSWORD_INPUT", "required": true}
+          ],
+          "action": {"ref": "action_001", "nextNode": "credentials_auth"}
+        },
+        {"action": {"ref": "action_forgot_password", "nextNode": "call_recovery"}},
+        {"action": {"ref": "action_signup", "nextNode": "call_registration"}}
+      ]
+    },
+    {
+      "id": "credentials_auth",
+      "type": "TASK_EXECUTION",
+      "executor": {"name": "CredentialsAuthExecutor"},
+      "onSuccess": "authorization_check",
+      "onIncomplete": "prompt_credentials"
+    },
+    {
+      "id": "authorization_check",
+      "type": "TASK_EXECUTION",
+      "executor": {"name": "AuthorizationExecutor"},
+      "onSuccess": "auth_assert"
+    },
+    {"id": "auth_assert", "type": "TASK_EXECUTION", "executor": {"name": "AuthAssertExecutor"}, "onSuccess": "end"},
+    {
+      "id": "call_recovery",
+      "type": "CALL",
+      "flow": {"ref": "0193c7a0-c200-7000-8000-000000000013"},
+      "onSuccess": "end"
+    },
+    {
+      "id": "call_registration",
+      "type": "CALL",
+      "flow": {"ref": "0193c7a0-c200-7000-8000-000000000012"},
+      "onSuccess": "authorization_check"
+    },
+    {"id": "end", "type": "END"}
+  ]
+}
