@@ -1,3 +1,4 @@
+{{- include "saas.checkGate" . }}
 {{- $ns := .Release.Namespace }}
 {{- $gwOn := .Values.gateway.sso.enabled }}
 {{- $cpOn := .Values.controlPlane.autoClients }}
@@ -100,7 +101,7 @@ data:
             groups: [groups]
           token:
             idToken:
-              userAttributes: [email, name, groups]
+              userAttributes: [email, name, given_name, family_name, groups]
   {{- end }}
   {{- if $cpOn }}
   30-control-plane.yaml: |
@@ -128,7 +129,7 @@ data:
             groups: [groups]
           token:
             idToken:
-              userAttributes: [email, name, groups]
+              userAttributes: [email, name, given_name, family_name, groups]
   31-control-plane-users.yaml: |
     resource_type: application
     id: 01900000-0000-7000-8000-0000000000a1

@@ -38,6 +38,23 @@ ingress:
   className: traefik
   clusterIssuer: letsencrypt
 
+# How people sign in and sign up. ThunderID holds the accounts in every case; these settings change only the pages they see.
+identity:
+  # false: ThunderID's own sign-in pages (the stock Gate at thunder.<domain>/gate), branded with our theme and logo.
+  # true: our own sign-in, sign-up and recovery pages at console.<domain>/gate. ThunderID sends every sign-in there, its own
+  # admin console included. Set thunderid.configuration.gateClient to the console host with it (the chart refuses a mismatch):
+  #   thunderid: {configuration: {gateClient: {scheme: https, hostname: console.cxt2.xyz, port: 443, path: /gate}}}
+  # Turning it back to false is the rollback; ThunderID restarts either way.
+  customGate: false
+  # true routes ThunderID's sign-in calls (/flow/execute, /flow/meta, /oauth2/auth/callback, /i18n) on the console host too,
+  # so the pages call their own origin. Only needed when ThunderID's CORS setting does not work in a browser.
+  sameOriginFlow: false
+  # the Terms and Privacy links on the sign-up page; both pages must exist
+  termsUrl: https://cxt2.xyz/terms
+  privacyUrl: https://cxt2.xyz/privacy
+  # ask a new account for the code mailed to it; needs ThunderID's mail connection, which the branding job makes from the resend Secret
+  verifyEmail: false
+
 # Made once and kept on upgrade; give your own Secrets to replace them
 secrets:
   existingDbSecret: ""
@@ -112,7 +129,13 @@ controlPlane:
   autoClients: true
   auth: {disabled: false, issuer: "https://thunder.cxt2.xyz", clientId: contextgw-control, existingSecret: control-auth, firstAdmin: true, clientSecret: "", sessionSecret: "", adminGroup: cp-admin, viewerGroup: cp-viewer}
   idp: {url: "http://thunderid:8090", resource: "https://localhost:8090/mcp", clientId: contextgw-control-users, existingSecret: control-idp, clientSecret: ""}
+  # Stripe: a Secret with CP_STRIPE_KEY (a test or live secret key) and, optionally, CP_STRIPE_WEBHOOK_SECRET. Without the
+  # webhook secret the control plane registers its own webhook at baseUrl + /api/public/stripe/webhook and keeps its secret
+  # sealed in its state. Without the Secret there is no billing: plans still work and stay as an operator sets them.
   stripe: {existingSecret: ""}
+  # The customer portal at baseUrl/account: a person who is not an operator sees their own organizations, plans, billing and
+  # invoices there instead of a refusal. false turns it off and such a person is refused, as before.
+  portal: true
   encryption: {existingSecret: ""}
   # Mail goes out over Resend. Make a Secret with RESEND_API_KEY and name it here (the deploy workflow does).
   mail:
@@ -184,6 +207,13 @@ thunderid:
   persistence: {enabled: false}
   certs: {persistence: {storageClass: local-path, size: 16Mi}}
   secrets: {persistence: {storageClass: local-path, size: 16Mi}}
+  # The branding job (after each install and upgrade) puts our theme, layout, sign-in, sign-up and recovery flows, the console's
+  # CORS origin and the mail connection into ThunderID through its API, and points the two console apps at them. It changes no
+  # account. image is a full reference (repository:tag); empty means the gateway's image, which has what the job needs.
+  # Templates take it from the helper saas.brandingImage, and the pull policy and pull secrets from gateway.image.
+  branding:
+    enabled: true
+    image: ""
   bootstrap:
     configMap: {name: thunderid-bootstrap-gateway, files: [20-gateway-console.yaml, 30-control-plane.yaml, 31-control-plane-users.yaml, 32-control-plane-users-role.yaml]}
   configuration:

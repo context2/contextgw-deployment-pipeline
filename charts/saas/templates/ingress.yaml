@@ -26,6 +26,13 @@ spec:
     - host: {{ $h.host }}
       http:
         paths:
+          {{- if and (eq $h.name "console") (dig "sameOriginFlow" false ($.Values.identity | default dict)) }}
+          # ThunderID's sign-in calls on the console's own origin, for our sign-in pages (identity.sameOriginFlow)
+          - {path: /flow/execute, pathType: Exact, backend: {service: {name: thunderid, port: {number: 8090}}}}
+          - {path: /flow/meta, pathType: Prefix, backend: {service: {name: thunderid, port: {number: 8090}}}}
+          - {path: /oauth2/auth/callback, pathType: Exact, backend: {service: {name: thunderid, port: {number: 8090}}}}
+          - {path: /i18n, pathType: Prefix, backend: {service: {name: thunderid, port: {number: 8090}}}}
+          {{- end }}
           - {path: /, pathType: Prefix, backend: {service: {name: {{ $h.service }}, port: {number: {{ $h.port }}}}}}
 {{- end }}
 {{- end }}
