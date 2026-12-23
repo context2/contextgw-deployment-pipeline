@@ -68,7 +68,7 @@ The full walkthrough is in [GUIDE.md](GUIDE.md).
 
 1. Bump `version` in `charts/saas/Chart.yaml` and merge.
 2. Tag it: `git tag vX.Y.Z && git push origin vX.Y.Z`.
-3. The tag publishes the chart to `oci://ghcr.io/context2/charts/saas`.
+3. The tag publishes the chart to `oci://ghcr.io/context2/cxt2/charts/saas`.
 
 ## License
 

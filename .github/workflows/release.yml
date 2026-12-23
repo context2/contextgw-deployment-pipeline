@@ -27,7 +27,7 @@ jobs:
       - name: Publish to GitHub Container Registry
         run: |
           echo "${{ secrets.GITHUB_TOKEN }}" | helm registry login ghcr.io -u "${{ github.actor }}" --password-stdin
-          helm push "saas-${VERSION}.tgz" oci://ghcr.io/context2/charts
+          helm push "saas-${VERSION}.tgz" oci://ghcr.io/context2/cxt2/charts
       - name: GitHub release
         env: {GH_TOKEN: "${{ github.token }}"}
         run: gh release create "$GITHUB_REF_NAME" "saas-${VERSION}.tgz" --title "$GITHUB_REF_NAME" --generate-notes
