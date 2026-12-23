@@ -30,8 +30,9 @@ gw_file() { k exec deploy/contextgw -c contextgw -- cat /data/r2-sync-probe.txt;
 token() {
   local secret
   secret=$(k get secret contextgw-cp-idp -o jsonpath='{.data.CP_IDP_CLIENT_SECRET}' | base64 -d)
-  curl -ksS --resolve thunder.cxt2.xyz:443:127.0.0.1 -u "contextgw-control-users:$secret" \
-    -d grant_type=client_credentials -d scope=system https://thunder.cxt2.xyz/oauth2/token | jq -er .access_token
+  curl -ksS --resolve thunder.cxt2.xyz:443:127.0.0.1 -u "contextgw-control-users:$secret" -d grant_type=client_credentials \
+    -d scope=system --data-urlencode resource=https://localhost:8090/mcp https://thunder.cxt2.xyz/oauth2/token > "$STATE/token.json"
+  jq -e '.access_token | length > 0' "$STATE/token.json" || { cat "$STATE/token.json" >&2; return 1; }
 }
 
 section "The data is on the node's disk"
@@ -51,7 +52,7 @@ check "the control plane is ready" "k rollout status deploy/contextgw-cp --timeo
 check "console.cxt2.xyz reaches the gateway" "wait_for 120 'ok200 console.cxt2.xyz /cx/v1/health/ready'"
 check "thunder.cxt2.xyz reaches ThunderID" "wait_for 120 'ok200 thunder.cxt2.xyz /health/readiness'"
 check "control.cxt2.xyz reaches the control plane" "wait_for 120 'ok200 control.cxt2.xyz /healthz'"
-check "ThunderID gives the control plane a token with its current client secret" "token"
+if token >/dev/null; then ok "ThunderID gives the control plane a token with its current client secret"; else bad "ThunderID refused the control plane token: $(head -c 300 "$STATE/token.json")"; fi
 
 case $STEP in
 backup)
