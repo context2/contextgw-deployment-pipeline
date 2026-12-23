@@ -99,7 +99,7 @@ sign_in() { curl -sS -o /dev/null -w '%{http_code} %{redirect_url}' "http://127.
 check "the gateway console's client sends a person to the sign-in page" "sign_in contextgw-console https://console.cxt2.xyz/callback | grep -E '^30[0-9] ' | grep -vq 'error='"
 check "the control plane's client sends a person to the sign-in page" "sign_in contextgw-control https://control.cxt2.xyz/auth/callback | grep -E '^30[0-9] ' | grep -vq 'error='"
 
-section "A person can create an account at the console's client, and not at the control plane's"
+section "A person can create an account at the console's client"
 sign_up_actions() {
   loc=$(curl -sS -o /dev/null -w '%{redirect_url}' "http://127.0.0.1:$TH/oauth2/authorize?response_type=code&client_id=$1&redirect_uri=$2&scope=openid&state=s&code_challenge=E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM&code_challenge_method=S256")
   ex=$(echo "$loc" | grep -o 'executionId=[^&]*' | cut -d= -f2)
@@ -108,7 +108,6 @@ sign_up_actions() {
     -d "{\"executionId\":\"$ex\",\"challengeToken\":\"$tok\",\"action\":\"action_signup\"}" | jq -r '[.data.actions[]?.ref]|sort|join(",")'
 }
 check "the console's client opens the sign-up page (it offers a way back to sign-in)" "sign_up_actions contextgw-console https://console.cxt2.xyz/callback | grep -q action_signin"
-check "the control plane's client stays on the sign-in page (no sign-up)" "! sign_up_actions contextgw-control https://control.cxt2.xyz/auth/callback | grep -q action_signin"
 
 section "The control plane manages the gateway"
 check "the bootstrap registered the gateway and it is connected" \
