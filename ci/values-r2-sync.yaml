@@ -1,0 +1,3 @@
+# What scripts/deploy-secrets.sh writes when the R2 secrets are set (R2_MODE sync, the default), for rendering the chart in R2 sync mode
+storage:
+  r2: {enabled: true, mode: sync, bucket: contextgw, accountId: ci}

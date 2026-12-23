@@ -1,0 +1,270 @@
+{{- if include "saas.r2sync" . }}
+{{- $r := .Values.storage.r2 }}
+{{- $pg := .Values.postgres }}
+{{- $gw := .Values.gateway.persistence }}
+{{- $th := .Values.thunderid.fullnameOverride }}
+{{- $dbs := prepend $pg.thunderDatabases "contextgw" | join " " }}
+{{- $cpSecret := and .Values.gateway.control.enabled (not .Values.secrets.existingControlSecret) (eq (include "contextgw.controlSecret" .) "contextgw-control") }}
+{{- $pgImage := printf "%s:%s" $pg.image.repository $pg.image.tag }}
+# The scripts the backup and the restore run; made again on every install and upgrade
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: r2-scripts
+  labels: {app.kubernetes.io/part-of: contextgw}
+  annotations:
+    helm.sh/hook: pre-install,pre-upgrade
+    helm.sh/hook-weight: "-38"
+    helm.sh/hook-delete-policy: before-hook-creation
+data:
+  {{- range $f := list "dump.sh" "upload.sh" "fetch.sh" "restore.sh" "restore-files.sh" "control-secret.sh" }}
+  {{ $f }}: |
+{{ $.Files.Get (printf "files/r2/%s" $f) | indent 4 }}
+  {{- end }}
+{{- if $cpSecret }}
+---
+# The restore puts the control plane secret that belongs to the restored database back into its Secret, and nothing else
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: r2-restore
+  annotations:
+    helm.sh/hook: pre-install
+    helm.sh/hook-weight: "-36"
+    helm.sh/hook-delete-policy: before-hook-creation
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: r2-restore
+  annotations:
+    helm.sh/hook: pre-install
+    helm.sh/hook-weight: "-36"
+    helm.sh/hook-delete-policy: before-hook-creation
+rules:
+  - {apiGroups: [""], resources: [secrets], resourceNames: [contextgw-control], verbs: [get, patch]}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: r2-restore
+  annotations:
+    helm.sh/hook: pre-install
+    helm.sh/hook-weight: "-36"
+    helm.sh/hook-delete-policy: before-hook-creation
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: r2-restore}
+subjects:
+  - {kind: ServiceAccount, name: r2-restore, namespace: {{ .Release.Namespace }}}
+{{- end }}
+---
+# A fresh install with a backup in the bucket: each database with no tables gets the latest dump, before ThunderID's schema job
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: r2-restore
+  labels: {app.kubernetes.io/name: r2-restore, app.kubernetes.io/instance: {{ .Release.Name }}}
+  annotations:
+    helm.sh/hook: pre-install
+    helm.sh/hook-weight: "-33"
+    helm.sh/hook-delete-policy: before-hook-creation
+spec:
+  backoffLimit: 3
+  activeDeadlineSeconds: 3600
+  ttlSecondsAfterFinished: 3600
+  template:
+    metadata:
+      labels: {app.kubernetes.io/name: r2-restore, app.kubernetes.io/instance: {{ .Release.Name }}}
+    spec:
+      restartPolicy: OnFailure
+      {{- if $cpSecret }}
+      serviceAccountName: r2-restore
+      {{- else }}
+      automountServiceAccountToken: false
+      {{- end }}
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        seccompProfile: {type: RuntimeDefault}
+      initContainers:
+        - name: fetch
+          {{- include "saas.rcloneImage" . | nindent 10 }}
+          command: [sh, /r2/fetch.sh]
+          env: {{- include "saas.r2env" . | nindent 12 }}
+          securityContext: {allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: {drop: [ALL]}}
+          resources: {requests: {cpu: 10m, memory: 32Mi}}
+          volumeMounts:
+            - {name: work, mountPath: /work}
+            - {name: tmp, mountPath: /tmp}
+            - {name: scripts, mountPath: /r2}
+        - name: restore
+          image: {{ $pgImage | quote }}
+          imagePullPolicy: {{ $pg.image.pullPolicy }}
+          command: [sh, /r2/restore.sh]
+          env:
+            - {name: HOME, value: /tmp}
+            - {name: PGHOST, value: postgres}
+            - name: PGPASSWORD
+              valueFrom: {secretKeyRef: {name: {{ $pg.auth.existingSecret }}, key: postgres-password}}
+            - {name: DATABASES, value: {{ $dbs | quote }}}
+            {{- if $cpSecret }}
+            - {name: CONTROL_SECRET_KEY, value: {{ .Values.gateway.control.secretKey | quote }}}
+            {{- end }}
+          securityContext: {runAsUser: 999, runAsGroup: 999, allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: {drop: [ALL]}}
+          resources: {requests: {cpu: 50m, memory: 64Mi}}
+          volumeMounts:
+            - {name: work, mountPath: /work}
+            - {name: tmp, mountPath: /tmp}
+            - {name: scripts, mountPath: /r2}
+      containers:
+        - name: control-secret
+          image: curlimages/curl:8.11.1
+          command: [sh, /r2/control-secret.sh]
+          env:
+            - {name: NAMESPACE, value: {{ .Release.Namespace | quote }}}
+            - {name: SECRET_NAME, value: contextgw-control}
+          securityContext: {allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: {drop: [ALL]}}
+          resources: {requests: {cpu: 10m, memory: 16Mi}}
+          volumeMounts:
+            - {name: work, mountPath: /work}
+            - {name: scripts, mountPath: /r2}
+      volumes:
+        - {name: work, emptyDir: {}}
+        - {name: tmp, emptyDir: {}}
+        - name: scripts
+          configMap: {name: r2-scripts}
+---
+# ThunderID's keys and secrets come back into its empty volumes after the claims exist (-15) and before its setup job (-5),
+# so the setup keeps them instead of making new ones that could not read the restored databases
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: r2-restore-thunder
+  labels: {app.kubernetes.io/name: r2-restore, app.kubernetes.io/instance: {{ .Release.Name }}}
+  annotations:
+    helm.sh/hook: pre-install
+    helm.sh/hook-weight: "-10"
+    helm.sh/hook-delete-policy: before-hook-creation
+spec:
+  backoffLimit: 3
+  activeDeadlineSeconds: 1800
+  ttlSecondsAfterFinished: 3600
+  template:
+    metadata:
+      labels: {app.kubernetes.io/name: r2-restore, app.kubernetes.io/instance: {{ .Release.Name }}}
+    spec:
+      restartPolicy: OnFailure
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: restore
+          {{- include "saas.rcloneImage" . | nindent 10 }}
+          command: [sh, /r2/restore-files.sh, /thunder/certs, thunder/certs, /thunder/secrets, thunder/secrets]
+          env: {{- include "saas.r2env" . | nindent 12 }}
+          securityContext: {allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: {drop: [ALL]}}
+          resources: {requests: {cpu: 10m, memory: 32Mi}}
+          volumeMounts:
+            - {name: certs, mountPath: /thunder/certs}
+            - {name: secrets, mountPath: /thunder/secrets}
+            - {name: tmp, mountPath: /tmp}
+            - {name: scripts, mountPath: /r2}
+      volumes:
+        - name: certs
+          persistentVolumeClaim: {claimName: {{ printf "%s-certs-pvc" $th }}}
+        - name: secrets
+          persistentVolumeClaim: {claimName: {{ printf "%s-secrets-pvc" $th }}}
+        - {name: tmp, emptyDir: {}}
+        - name: scripts
+          configMap: {name: r2-scripts}
+---
+# Copies the data to the bucket on a schedule: a pg_dump of each database, then the files of the gateway and ThunderID.
+# The claims are ReadWriteOnce and mounted read-only here: that works because the cluster is a single node.
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: r2-sync
+  labels: {app.kubernetes.io/name: r2-sync, app.kubernetes.io/instance: {{ .Release.Name }}}
+spec:
+  schedule: {{ $r.sync.schedule | quote }}
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 600
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 2
+  jobTemplate:
+    spec:
+      backoffLimit: 1
+      activeDeadlineSeconds: 3600
+      ttlSecondsAfterFinished: 86400
+      template:
+        metadata:
+          labels: {app.kubernetes.io/name: r2-sync, app.kubernetes.io/instance: {{ .Release.Name }}}
+        spec:
+          restartPolicy: Never
+          automountServiceAccountToken: false
+          enableServiceLinks: false
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 10001
+            runAsGroup: 10001
+            seccompProfile: {type: RuntimeDefault}
+          initContainers:
+            - name: dump
+              image: {{ $pgImage | quote }}
+              imagePullPolicy: {{ $pg.image.pullPolicy }}
+              command: [sh, /r2/dump.sh]
+              env:
+                - {name: HOME, value: /tmp}
+                - {name: PGHOST, value: postgres}
+                - name: PGPASSWORD
+                  valueFrom: {secretKeyRef: {name: {{ $pg.auth.existingSecret }}, key: postgres-password}}
+                - {name: DATABASES, value: {{ $dbs | quote }}}
+                {{- if $cpSecret }}
+                - name: CONTROL_PLANE_SECRET
+                  valueFrom: {secretKeyRef: {name: contextgw-control, key: {{ .Values.gateway.control.secretKey }}, optional: true}}
+                {{- end }}
+              securityContext: {runAsUser: 999, runAsGroup: 999, allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: {drop: [ALL]}}
+              resources: {requests: {cpu: 50m, memory: 64Mi}}
+              volumeMounts:
+                - {name: work, mountPath: /work}
+                - {name: tmp, mountPath: /tmp}
+                - {name: scripts, mountPath: /r2}
+          containers:
+            - name: upload
+              {{- include "saas.rcloneImage" . | nindent 14 }}
+              command: [sh, /r2/upload.sh]
+              env:
+                {{- include "saas.r2env" . | nindent 16 }}
+                - {name: KEEP_DAYS, value: {{ $r.sync.keepDays | quote }}}
+                - {name: VOLUMES, value: {{ printf "%s/thunder/certs=thunder/certs /thunder/secrets=thunder/secrets" (ternary "/gateway=gateway " "" $gw.enabled) | quote }}}
+              securityContext: {allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: {drop: [ALL]}}
+              resources: {requests: {cpu: 50m, memory: 64Mi}, limits: {memory: 512Mi}}
+              volumeMounts:
+                - {name: work, mountPath: /work}
+                - {name: tmp, mountPath: /tmp}
+                - {name: scripts, mountPath: /r2}
+                {{- if $gw.enabled }}
+                - {name: gateway, mountPath: /gateway, readOnly: true}
+                {{- end }}
+                - {name: certs, mountPath: /thunder/certs, readOnly: true}
+                - {name: secrets, mountPath: /thunder/secrets, readOnly: true}
+          volumes:
+            - {name: work, emptyDir: {}}
+            - {name: tmp, emptyDir: {}}
+            - name: scripts
+              configMap: {name: r2-scripts}
+            {{- if $gw.enabled }}
+            - name: gateway
+              persistentVolumeClaim: {claimName: {{ default (printf "%s-data" (include "contextgw.fullname" .)) $gw.existingClaim }}, readOnly: true}
+            {{- end }}
+            - name: certs
+              persistentVolumeClaim: {claimName: {{ printf "%s-certs-pvc" $th }}, readOnly: true}
+            - name: secrets
+              persistentVolumeClaim: {claimName: {{ printf "%s-secrets-pvc" $th }}, readOnly: true}
+{{- end }}

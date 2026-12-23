@@ -1,6 +1,6 @@
-# What scripts/deploy-secrets.sh writes when the R2 secrets are set, for rendering the chart in R2 mode
+# What scripts/deploy-secrets.sh writes with the R2 secrets and R2_MODE=mount, for rendering the chart in R2 mount mode
 storage:
-  r2: {enabled: true, bucket: contextgw}
+  r2: {enabled: true, mode: mount, bucket: contextgw}
 gateway:
   persistence: {accessMode: ReadWriteMany}
 thunderid:

@@ -20,11 +20,21 @@ storage:
   openobserve: {size: 20Gi}
   thunder: {size: 16Mi}       # each of the two small volumes ThunderID keeps its keys and secrets on
   prepare: true               # make the directories first; turn off when they already exist
-  # r2: every volume is a fixed prefix in one bucket, mounted by the S3 CSI driver that scripts/bootstrap-cluster.sh installs.
-  # The prefixes are postgres/, gateway/, openobserve/, thunder/certs/ and thunder/secrets/. Set by scripts/deploy-secrets.sh.
+  # r2: Cloudflare R2 keeps the durable copy. Set by scripts/deploy-secrets.sh when the R2 secrets are set.
+  # mode sync: the data stays on the node's disk; the CronJob r2-sync copies it to the bucket on a schedule, and a fresh
+  #   install restores from the bucket. Prefixes: postgres/ (dumps), gateway/, thunder/certs/, thunder/secrets/.
+  # mode mount: every volume is a prefix in the bucket, mounted live by the S3 CSI driver (slow on real R2).
   r2:
     enabled: false
+    mode: sync                # sync | mount
     bucket: contextgw
+    accountId: ""             # the endpoint is https://<accountId>.r2.cloudflarestorage.com unless endpoint is set
+    endpoint: ""
+    region: auto
+    credentials: r2-credentials   # a Secret with R2_ACCESS_KEY_ID and R2_SECRET_ACCESS_KEY (sync mode)
+    image: {repository: rclone/rclone, tag: "1.76.1", pullPolicy: IfNotPresent}
+    sync: {schedule: "*/15 * * * *", keepDays: 7}
+    # mount mode only
     className: r2-static      # the class on the volumes and their claims; no StorageClass of this name is needed
     secret: {name: csi-s3-secret, namespace: kube-system}
     options: "--memory-limit 512 --list-type 2"   # GeeseFS options for every volume; owner and modes are added per volume

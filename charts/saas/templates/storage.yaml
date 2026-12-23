@@ -84,22 +84,22 @@ spec:
           hostPath: {path: {{ $s.basePath | quote }}, type: DirectoryOrCreate}
 {{- end }}
 {{- end }}
-{{- if $s.r2.enabled }}
+{{- if include "saas.r2mount" $ }}
 {{- $r := $s.r2 }}
 {{- if eq $s.mode "static" }}
-{{- fail "storage.r2.enabled and storage.mode static both place the volumes; use one" }}
+{{- fail "storage.r2.mode mount and storage.mode static both place the volumes; use one" }}
 {{- end }}
 {{- range $c := list $.Values.thunderid.certs.persistence $.Values.thunderid.secrets.persistence }}
 {{- if ne $c.storageClass $r.className }}
-{{- fail (printf "with storage.r2 set thunderid.certs.persistence.storageClass and thunderid.secrets.persistence.storageClass to %s" $r.className) }}
+{{- fail (printf "with storage.r2.mode mount set thunderid.certs.persistence.storageClass and thunderid.secrets.persistence.storageClass to %s" $r.className) }}
 {{- end }}
 {{- end }}
 {{- if $.Values.thunderid.deployment.securityContext.enableFsGroup }}
-{{- fail "with storage.r2 set thunderid.deployment.securityContext.enableFsGroup to false: the R2 mounts carry their owner" }}
+{{- fail "with storage.r2.mode mount set thunderid.deployment.securityContext.enableFsGroup to false: the R2 mounts carry their owner" }}
 {{- end }}
 {{- $pg := lookup "v1" "PersistentVolumeClaim" $ns "data-postgres-0" }}
 {{- if and $pg (ne (default "" $pg.spec.storageClassName) $r.className) }}
-{{- fail (printf "this release keeps its data on %s; R2 needs a fresh install, the data is not copied: uninstall, delete the PVCs in %s, install again" (default "the default class" $pg.spec.storageClassName) $ns) }}
+{{- fail (printf "this release keeps its data on %s; R2 mount mode needs a fresh install, the data is not copied: uninstall, delete the PVCs in %s, install again" (default "the default class" $pg.spec.storageClassName) $ns) }}
 {{- end }}
 {{- $gw := $.Values.gateway.persistence }}
 {{- $volumes := list
@@ -137,5 +137,10 @@ spec:
       mounter: geesefs
       options: {{ printf "%s --uid %d --gid %d --dir-mode 0700 --file-mode 0600" $r.options (int $v.uid) (int $v.uid) | quote }}
 {{- end }}
+{{- end }}
+{{- else }}
+{{- $pg := lookup "v1" "PersistentVolumeClaim" $ns "data-postgres-0" }}
+{{- if and $pg (eq (default "" $pg.spec.storageClassName) $s.r2.className) }}
+{{- fail (printf "this release keeps its data on the R2 mounts: set storage.r2.mode=mount (R2_MODE=mount), or uninstall, delete the PVCs in %s and install again" $ns) }}
 {{- end }}
 {{- end }}

@@ -7,7 +7,9 @@
 #   ISSUER_KIND         acme (default) or selfsigned, for a test cluster that cannot reach Let's Encrypt
 #   ACME_SERVER         default the production server; the staging one is https://acme-staging-v02.api.letsencrypt.org/directory
 #   NAMESPACE           the SaaS namespace (default saas)
-#   R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, R2_ACCOUNT_ID   Cloudflare R2: installs the S3 CSI driver and the storage class r2
+#   R2_MODE             mount: with the R2 secrets, installs the S3 CSI driver and the storage class r2 for live R2 volumes;
+#                       sync (default) needs nothing here: the data stays on local-path and the chart copies it to R2
+#   R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, R2_ACCOUNT_ID   Cloudflare R2, for mount mode
 #   R2_BUCKET           the bucket the volumes live in (default contextgw); every volume gets its own prefix in it
 #   R2_ENDPOINT, R2_REGION   default R2's endpoint for R2_ACCOUNT_ID and region auto; the CI test points them at a local S3
 set -euo pipefail
@@ -50,7 +52,7 @@ else
   kubectl -n local-path-storage rollout status deploy/local-path-provisioner --timeout=180s
 fi
 
-if [ -n "${R2_ACCESS_KEY_ID:-}" ] && [ -n "${R2_SECRET_ACCESS_KEY:-}" ] && [ -n "${R2_ACCOUNT_ID:-}" ]; then
+if [ "${R2_MODE:-sync}" = mount ] && [ -n "${R2_ACCESS_KEY_ID:-}" ] && [ -n "${R2_SECRET_ACCESS_KEY:-}" ] && [ -n "${R2_ACCOUNT_ID:-}" ]; then
   say "Storage: Cloudflare R2 through the S3 CSI driver"
   helm repo add yandex-s3 https://yandex-cloud.github.io/k8s-csi-s3/charts >/dev/null
   helm repo update yandex-s3 >/dev/null

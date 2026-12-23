@@ -25,7 +25,7 @@ spec:
         runAsNonRoot: true
         runAsUser: 999
         runAsGroup: 999
-        {{- if not .Values.storage.r2.enabled }}
+        {{- if not (include "saas.r2mount" .) }}
         # on R2 the mount already has the owner; a recursive change of group there would fail or be slow
         fsGroup: 999
         fsGroupChangePolicy: OnRootMismatch

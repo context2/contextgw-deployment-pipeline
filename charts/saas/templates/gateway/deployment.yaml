@@ -29,11 +29,25 @@ spec:
         runAsNonRoot: true
         runAsUser: 10001
         runAsGroup: 10001
-        {{- if not .Values.storage.r2.enabled }}
+        {{- if not (include "saas.r2mount" .) }}
         fsGroup: 10001
         fsGroupChangePolicy: OnRootMismatch
         {{- end }}
         seccompProfile: {type: RuntimeDefault}
+      {{- if and (include "saas.r2sync" .) .Values.gateway.persistence.enabled }}
+      initContainers:
+        # an empty data volume on a new server gets the files back from gateway/ in the bucket
+        - name: r2-restore
+          {{- include "saas.rcloneImage" . | nindent 10 }}
+          command: [sh, /r2/restore-files.sh, /data, gateway]
+          env: {{- include "saas.r2env" . | nindent 12 }}
+          securityContext: {allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: {drop: [ALL]}}
+          resources: {requests: {cpu: 10m, memory: 32Mi}}
+          volumeMounts:
+            - {name: data, mountPath: /data}
+            - {name: tmp, mountPath: /tmp}
+            - {name: r2-scripts, mountPath: /r2}
+      {{- end }}
       containers:
         - name: contextgw
           image: "{{ .Values.gateway.image.repository }}:{{ default .Chart.AppVersion .Values.gateway.image.tag }}"
@@ -107,6 +121,10 @@ spec:
           {{- end }}
         - name: tmp
           emptyDir: {}
+        {{- if and (include "saas.r2sync" .) .Values.gateway.persistence.enabled }}
+        - name: r2-scripts
+          configMap: {name: r2-scripts}
+        {{- end }}
         {{- if $.Values.openobserve.enabled }}
         - name: otel
           configMap: {name: contextgw-otel}

@@ -8,8 +8,11 @@
 #   STRIPE_SECRET_KEY                                 invoices in Stripe
 #   TYPESAFE_API_KEY                                  the gateway's intelligence provider
 #   THUNDER_ADMIN_PASSWORD                            ThunderID's first admin password (otherwise it is generated)
-#   R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, R2_ACCOUNT_ID   Cloudflare R2: every volume lives in the bucket, one prefix each
+#   R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, R2_ACCOUNT_ID   Cloudflare R2: the durable copy of the data, in the Secret r2-credentials
 #   R2_BUCKET                                         the bucket (default contextgw)
+#   R2_MODE                                           sync (default): local disk, copied to R2 on a schedule; mount: live R2 mounts
+#   R2_SYNC_SCHEDULE                                  sync mode's cron schedule (default every 15 minutes)
+#   R2_ENDPOINT, R2_REGION                            default R2's endpoint for R2_ACCOUNT_ID and region auto; the CI test sets them
 #   DB_DSN                                            optional; both the gateway and the control plane use it (otherwise postgres-0, database contextgw)
 #   GHCR_USER, GHCR_TOKEN                             to pull private images from ghcr.io
 set -euo pipefail
@@ -50,11 +53,25 @@ if THUNDER_PASSWORD=${THUNDER_ADMIN_PASSWORD:-} && password=$THUNDER_PASSWORD se
   thunderid+=$'  setup:\n    admin: {passwordRef: {name: thunderid-admin, key: password}}\n'
 fi
 if [ -n "${R2_ACCESS_KEY_ID:-}" ] && [ -n "${R2_SECRET_ACCESS_KEY:-}" ] && [ -n "${R2_ACCOUNT_ID:-}" ]; then
-  # every volume is a prefix in the bucket: postgres/, gateway/, openobserve/, thunder/certs/, thunder/secrets/
-  storage+="  r2: {enabled: true, bucket: \"${R2_BUCKET:-contextgw}\"}"$'\n'
-  gateway+=$'  persistence: {accessMode: ReadWriteMany}\n'
-  thunderid+=$'  certs: {persistence: {storageClass: r2-static}}\n  secrets: {persistence: {storageClass: r2-static}}\n'
-  thunderdeploy+=$'    securityContext: {enableFsGroup: false}\n'
+  case ${R2_MODE:-sync} in
+    mount)
+      # every volume is a prefix in the bucket: postgres/, gateway/, openobserve/, thunder/certs/, thunder/secrets/
+      storage+="  r2: {enabled: true, mode: mount, bucket: \"${R2_BUCKET:-contextgw}\"}"$'\n'
+      gateway+=$'  persistence: {accessMode: ReadWriteMany}\n'
+      thunderid+=$'  certs: {persistence: {storageClass: r2-static}}\n  secrets: {persistence: {storageClass: r2-static}}\n'
+      thunderdeploy+=$'    securityContext: {enableFsGroup: false}\n'
+      ;;
+    sync)
+      # the data stays on the node's disk; the CronJob r2-sync copies it to the bucket, a fresh install restores from it
+      secret r2-credentials R2_ACCESS_KEY_ID R2_SECRET_ACCESS_KEY
+      r2="enabled: true, mode: sync, bucket: \"${R2_BUCKET:-contextgw}\", accountId: \"$R2_ACCOUNT_ID\", credentials: r2-credentials"
+      [ -z "${R2_ENDPOINT:-}" ] || r2+=", endpoint: \"$R2_ENDPOINT\""
+      [ -z "${R2_REGION:-}" ] || r2+=", region: \"$R2_REGION\""
+      [ -z "${R2_SYNC_SCHEDULE:-}" ] || r2+=", sync: {schedule: \"$R2_SYNC_SCHEDULE\"}"
+      storage+="  r2: {$r2}"$'\n'
+      ;;
+    *) echo "R2_MODE is sync or mount, not ${R2_MODE}" >&2; exit 1 ;;
+  esac
 fi
 if gateway_dsn=${DB_DSN:-} && [ -n "$gateway_dsn" ]; then
   kubectl -n "$NS" create secret generic contextgw-external-db --from-literal=gateway-dsn="$gateway_dsn" --dry-run=client -o yaml | kubectl apply -f - >/dev/null
