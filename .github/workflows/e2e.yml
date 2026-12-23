@@ -71,8 +71,12 @@ jobs:
         run: |
           helm dependency build charts/saas
           helm install contextgw charts/saas -n saas -f ci/values-e2e.yaml --wait --timeout 25m
+      - name: The control plane's tests, for the portal checks that run against its fakes
+        run: |
+          python3 -m venv "$RUNNER_TEMP/cp"
+          "$RUNNER_TEMP/cp/bin/pip" install -q -e "src/contextgw-cp[dev]"
       - name: Test
-        run: scripts/e2e.sh saas contextgw
+        run: PATH="$RUNNER_TEMP/cp/bin:$PATH" CP_SRC="$GITHUB_WORKSPACE/src/contextgw-cp" scripts/e2e.sh saas contextgw
       - name: What the cluster looks like when something failed
         if: failure()
         run: |

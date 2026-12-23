@@ -2,6 +2,8 @@
 # End-to-end checks of an installed contextgw release: what was deployed, that the three services work together,
 # that tenants and tokens go through the control plane, that a customer never sees the models, and that it scales.
 # usage: scripts/e2e.sh [namespace] [release]
+# CP_SRC, when set, is a checkout of the control plane with its test dependencies installed: its access and portal tests then
+# run against the fakes it ships (customer sessions cannot be made in kind, and Stripe and real accounts are never called).
 set -uo pipefail
 
 NS=${1:-saas}
@@ -23,6 +25,11 @@ call() {
   curl -sS -o "$body" -w '%{http_code}' -X "$method" "$@" "$url" 2>/dev/null || echo 000
 }
 json() { jq -r "$1" "$body" 2>/dev/null; }
+# a change on the control plane: its console sends X-CP-Console on every write, which a cross-site form cannot
+cpcall() {
+  local method=$1 url=$2; shift 2
+  call "$method" "$url" -H 'X-CP-Console: 1' "$@"
+}
 
 forward() {
   kubectl -n "$NS" port-forward "svc/$1" "$2:$3" >/dev/null 2>&1 &
@@ -113,35 +120,35 @@ check "the console's client opens the sign-up page (it offers a way back to sign
 section "The control plane manages the gateway"
 check "the bootstrap registered the gateway and it is connected" \
   "wait_for gw 60 \"[ \\\"\\\$(curl -fsS http://127.0.0.1:$CP/api/overview | jq -r '.gateways[0].connected')\\\" = true ]\""
-status=$(call POST "http://127.0.0.1:$CP/api/tenants" -H 'content-type: application/json' -d '{"tenant_id":"acme","name":"Acme","gateway":"eu-1","plan_id":"pro","email":"billing@acme.example"}')
+status=$(cpcall POST "http://127.0.0.1:$CP/api/tenants" -H 'content-type: application/json' -d '{"tenant_id":"acme","name":"Acme","gateway":"eu-1","plan_id":"pro","email":"billing@acme.example"}')
 check "a tenant is created (HTTP 201)" "[ $status = 201 ] && [ \"\$(json .synced)\" = true ]"
-status=$(call POST "http://127.0.0.1:$CP/api/orgs" -H 'content-type: application/json' -d '{"org_id":"acme-eu","name":"Acme EU","tenant":"acme"}')
+status=$(cpcall POST "http://127.0.0.1:$CP/api/orgs" -H 'content-type: application/json' -d '{"org_id":"acme-eu","name":"Acme EU","tenant":"acme"}')
 check "an organization is created inside it" "[ $status = 201 ] && [ \"\$(json .parent)\" = acme ]"
 status=$(call GET "http://127.0.0.1:$CP/api/orgs?tenant=acme&detail=true")
 check "the gateway answers the control plane's signed calls for each organization" "[ $status = 200 ] && jq -e '[.orgs[]|select(.live.gauges==null)]|length==0' $body"
-status=$(call POST "http://127.0.0.1:$CP/api/orgs/eu-1:acme/tokens" -H 'content-type: application/json' -d '{"subject":"first-admin","role":"admin"}')
+status=$(cpcall POST "http://127.0.0.1:$CP/api/orgs/eu-1:acme/tokens" -H 'content-type: application/json' -d '{"subject":"first-admin","role":"admin"}')
 TOKEN=$(json .token)
 check "a first token is minted for the tenant" "[ $status = 201 ] && [ -n \"$TOKEN\" ] && [ \"$TOKEN\" != null ]"
-status=$(call PUT "http://127.0.0.1:$CP/api/plans/pro" -H 'content-type: application/json' -d "$(curl -fsS http://127.0.0.1:$CP/api/catalog | jq -c '.plans.pro|.limits.spaces=77')")
+status=$(cpcall PUT "http://127.0.0.1:$CP/api/plans/pro" -H 'content-type: application/json' -d "$(curl -fsS http://127.0.0.1:$CP/api/catalog | jq -c '.plans.pro|.limits.spaces=77')")
 check "a plan change is pushed to its organizations" "[ $status = 200 ] && [ \"\$(json .failed)\" = 0 ]"
-status=$(call POST "http://127.0.0.1:$CP/api/models/upgrade" -H 'content-type: application/json' -d '{"kind":"reranker","to":"BAAI/bge-reranker-base","scope":"tenant","target":"acme"}')
+status=$(cpcall POST "http://127.0.0.1:$CP/api/models/upgrade" -H 'content-type: application/json' -d '{"kind":"reranker","to":"BAAI/bge-reranker-base","scope":"tenant","target":"acme"}')
 check "a model rollout reaches the tenant" "[ $status = 200 ] && [ \"\$(json .updated)\" = 2 ]"
 check "the gateway lists the modules it can install" "[ \"\$(call GET http://127.0.0.1:$CP/api/gateways/eu-1/plugins)\" = 200 ] && jq -e '.extras|length>0' $body"
 
 section "The control plane sends mail"
 mails() { curl -fsS "http://127.0.0.1:$MP/api/v1/messages"; }
-status=$(call POST "http://127.0.0.1:$CP/api/mail/test" -H 'content-type: application/json' -d '{"template":"welcome","to":"ops@example.com"}')
+status=$(cpcall POST "http://127.0.0.1:$CP/api/mail/test" -H 'content-type: application/json' -d '{"template":"welcome","to":"ops@example.com"}')
 check "a test mail is sent" "[ $status = 200 ] && [ \"\$(json .state)\" = sent ]"
 check "the mail catcher received it" "wait_for mail 60 \"mails | jq -e '[.messages[]|select(.Subject==\\\"Your Context Gateway account is ready\\\")]|length>0'\""
-call PATCH "http://127.0.0.1:$CP/api/orgs/eu-1:acme-eu" -H 'content-type: application/json' -d '{"status":"suspended","reason":"an unpaid invoice"}' >/dev/null
+cpcall PATCH "http://127.0.0.1:$CP/api/orgs/eu-1:acme-eu" -H 'content-type: application/json' -d '{"status":"suspended","reason":"an unpaid invoice"}' >/dev/null
 check "suspending an organization mails the tenant's contact" "wait_for susp 60 \"mails | jq -e '[.messages[]|select(.Subject==\\\"Acme EU has been suspended\\\")|select(.To[0].Address==\\\"billing@acme.example\\\")]|length>0'\""
-call PATCH "http://127.0.0.1:$CP/api/orgs/eu-1:acme-eu" -H 'content-type: application/json' -d '{"status":"active"}' >/dev/null
+cpcall PATCH "http://127.0.0.1:$CP/api/orgs/eu-1:acme-eu" -H 'content-type: application/json' -d '{"status":"active"}' >/dev/null
 check "the mail is plain text and HTML, and names no model" "mails | jq -e '.messages|length>0' && id=\$(mails | jq -r '.messages[0].ID') && curl -fsS http://127.0.0.1:$MP/api/v1/message/\$id | jq -e '(.Text|length>0) and (.HTML|length>0) and ((.HTML+.Text)|test(\"jev|embedder|reranker|bge\";\"i\")|not)'"
 
 section "A tenant cannot pass its organization limit (the control plane)"
-status=$(call POST "http://127.0.0.1:$CP/api/orgs" -H 'content-type: application/json' -d '{"org_id":"acme-us","name":"Acme US","tenant":"acme"}')
+status=$(cpcall POST "http://127.0.0.1:$CP/api/orgs" -H 'content-type: application/json' -d '{"org_id":"acme-us","name":"Acme US","tenant":"acme"}')
 check "a third organization fits the limit of 3 (HTTP 201)" "[ $status = 201 ]"
-status=$(call POST "http://127.0.0.1:$CP/api/orgs" -H 'content-type: application/json' -d '{"org_id":"acme-ap","name":"Acme AP","tenant":"acme"}')
+status=$(cpcall POST "http://127.0.0.1:$CP/api/orgs" -H 'content-type: application/json' -d '{"org_id":"acme-ap","name":"Acme AP","tenant":"acme"}')
 check "a fourth is refused (HTTP 409) and the answer names the limit" "[ $status = 409 ] && grep -qi 'organizations' $body"
 
 section "The gateway publishes no map of itself"
@@ -151,8 +158,9 @@ done
 check "the token key set stays public" "[ \"\$(call GET http://127.0.0.1:$GW/.well-known/jwks.json)\" = 200 ]"
 
 section "A customer can sign up for the SaaS"
-signup=$(call POST "http://127.0.0.1:$CP/api/public/signup" -H 'content-type: application/json' -d '{"tenant_id":"selfserve","name":"Self Serve","email":"first.owner@example.com"}')
+signup=$(cpcall POST "http://127.0.0.1:$CP/api/public/signup" -H 'content-type: application/json' -d '{"tenant_id":"selfserve","name":"Self Serve","email":"first.owner@example.com"}')
 check "sign-up creates a tenant and a first token (HTTP 201)" "[ $signup = 201 ] && jq -e '.token // .access_token // .tenant_id' $body"
+SELF_TOKEN=$(json '.token // .access_token // empty')
 check "the welcome mail reaches the person who signed up" "wait_for welcome 60 \"mails | jq -e '[.messages[]|select(.To[0].Address==\\\"first.owner@example.com\\\")]|length>0'\""
 check "the new tenant is on the Free plan" "[ \"\$(call GET http://127.0.0.1:$CP/api/tenants)\" = 200 ] && jq -e '.tenants[]|select(.tenant_id==\"selfserve\")|.plan_name==\"Free\"' $body"
 
@@ -169,7 +177,36 @@ control_jwt() { # an HS256 token signed like the control plane signs its calls
   printf '%s.%s.%s' "$head" "$claims" "$(printf '%s.%s' "$head" "$claims" | openssl dgst -sha256 -hmac "$CTRL_SECRET" -binary | b64url)"
 }
 status=$(call GET "http://127.0.0.1:$GW/cx/v1/control/manifest" -H "Authorization: Bearer $(control_jwt)")
-check "the manifest says adapter 2 and knows the organization limit" "[ $status = 200 ] && jq -e '.adapter==2 and (.limits.orgs!=null) and .tenants==true and .module_jobs==true' $body"
+check "the manifest says adapter 2 or newer and knows the organization limit" "[ $status = 200 ] && jq -e '.adapter>=2 and (.limits.orgs!=null) and .tenants==true and .module_jobs==true' $body"
+GW_ADAPTER=$(json '.adapter // 0')
+control() { # a signed control call to the gateway; the body is left in $body
+  local method=$1 path=$2; shift 2
+  call "$method" "http://127.0.0.1:$GW/cx/v1/control$path" -H "Authorization: Bearer $(control_jwt)" "$@"
+}
+# the control plane of round 2 (organization plans, subscriptions, the portal) answers this; an older one gives 404
+CP_ROUND2=false
+[ "$(call GET "http://127.0.0.1:$CP/api/billing/stripe")" = 200 ] && CP_ROUND2=true
+
+section "The gateway speaks adapter 3: people, organization billing, registered agents, intelligence"
+if [ "$GW_ADAPTER" -ge 3 ] 2>/dev/null; then
+  control GET /manifest >/dev/null
+  check "the manifest has the adapter 3 flags" "jq -e '.adapter>=3 and .people==true and .org_billing==true and .agents_registered==true and .intelligence==true' $body"
+  check "the manifest counts provider tokens per organization" "jq -e '.counters|index(\"intelligence_tokens\")!=null' $body"
+  check "the manifest lists the intelligence features plans can switch" "jq -e '(.intelligence_features|length)>0' $body"
+  check "an unknown person is 404" "[ \"\$(control GET /people/u_000000000000000000000000)\" = 404 ]"
+  check "deleting an unknown person is a no-op (HTTP 200, deleted false)" "[ \"\$(control DELETE '/people/u_000000000000000000000000?purge=true')\" = 200 ] && jq -e '.deleted==false' $body"
+  check "the tenants list carries members and invites" "[ \"\$(control GET /tenants)\" = 200 ] && jq -e '[.tenants[]|select((.members|type)!=\"array\" or (.invites|type)!=\"array\")]|length==0' $body"
+  check "the agents list has the tokens issued on the gateway" "[ \"\$(control GET '/agents?org=acme')\" = 200 ] && jq -e '[.registered[]|select(.subject==\"first-admin\" and .org==\"acme\" and .tokens_active>=1)]|length>0' $body"
+  # a scratch organization, so the plans the control plane pushed to acme stay as they are
+  r3org() { control PUT /orgs/e2e-r3 -H 'content-type: application/json' -d "$1"; }
+  check "a plan's intelligence feature switches are accepted" "[ \"\$(r3org '{\"name\":\"E2E r3\",\"plan\":{\"id\":\"pro\",\"features\":{\"intelligence\":true,\"intelligence_features\":{\"rerank\":false}}}}')\" = 200 ]"
+  check "an unknown intelligence feature is refused (HTTP 400)" "[ \"\$(r3org '{\"plan\":{\"id\":\"pro\",\"features\":{\"intelligence_features\":{\"no-such-feature\":true}}}}')\" = 400 ]"
+  check "organization billing is stored, and kept by a change that leaves it out" "[ \"\$(r3org '{\"billing\":{\"status\":\"active\",\"renews_at\":null}}')\" = 200 ] && [ \"\$(r3org '{\"plan\":{\"id\":\"free\"}}')\" = 200 ] && [ \"\$(control GET /orgs/e2e-r3)\" = 200 ] && jq -e '.billing.status==\"active\" and .plan.id==\"free\"' $body"
+  control DELETE '/orgs/e2e-r3?purge=true' >/dev/null
+  check "the operator reads the intelligence settings" "[ \"\$(control GET /intelligence)\" = 200 ] && jq -e 'has(\"enabled\") and has(\"features\")' $body"
+else
+  skip "adapter 3: this gateway speaks adapter $GW_ADAPTER (built from an older ref)"
+fi
 
 section "A person who signs in gets a workspace"
 gw_values() { k get configmap gateway-values -o jsonpath='{.data.GATEWAY_VALUES}'; }
@@ -254,9 +291,143 @@ check "capabilities name no model or provider" "! grep -qiE 'jev|typesafe|bge|mi
 status=$(call GET "http://127.0.0.1:$GW/cx/v1/admin/console/orgs" "${auth[@]}")
 check "the organizations page names no model" "! grep -qiE 'jev|typesafe|bge|minilm|embedder|reranker|ms-marco|\"models\"' $body"
 
+section "Each organization has its own plan: a new one starts on Free"
+if [ "$CP_ROUND2" = true ]; then
+  status=$(call GET "http://127.0.0.1:$CP/api/orgs?tenant=acme")
+  check "a child the control plane made under a Pro tenant is on Free" "[ $status = 200 ] && jq -e '[.orgs[]|select(.org_id==\"acme-eu\")][0].plan_id==\"free\"' $body && jq -e '[.orgs[]|select(.org_id==\"acme\")][0].plan_id==\"pro\"' $body"
+  check "the gateway has the child's own limits, not its parent's" "wait_for own 60 \"[ \\\"\\\$(control GET /orgs/acme-eu)\\\" = 200 ] && jq -e '.plan.id==\\\"free\\\" and .plan.limits.spaces!=77' $body\""
+  status=$(call GET "http://127.0.0.1:$CP/api/billing")
+  check "billing has a row per organization, not per tenant" "[ $status = 200 ] && jq -e '[..|objects|select(((.key // .org_key // \"\")|tostring)|test(\":acme-eu$\"))]|length>0' $body"
+else
+  skip "organization plans in the control plane: it predates them (built from an older ref)"
+fi
+if [ "$GW_ADAPTER" -ge 3 ] 2>/dev/null && [ -n "${SELF_TOKEN:-}" ]; then
+  self=(-H "Authorization: Bearer $SELF_TOKEN" -H 'content-type: application/json')
+  cpcall PATCH "http://127.0.0.1:$CP/api/orgs/eu-1:selfserve" -H 'content-type: application/json' -d '{"plan_id":"pro"}' >/dev/null
+  wait_for pro 60 "[ \"\$(control GET /orgs/selfserve)\" = 200 ] && jq -e '.plan.id==\"pro\"' $body"
+  status=$(call PUT "http://127.0.0.1:$GW/cx/v1/admin/console/orgs" "${self[@]}" -d '{"org_id":"selfserve-team","name":"Team","parent":"selfserve"}')
+  check "a tenant on Pro adds an organization in the gateway console" "[ $status = 200 ]"
+  status=$(call GET "http://127.0.0.1:$GW/cx/v1/admin/console/orgs" "${self[@]}")
+  check "the new organization starts on Free with Free's limits, while its parent stays on Pro" \
+    "[ $status = 200 ] && jq -e '([.orgs[]|select(.org_id==\"selfserve-team\")][0].plan|.id==\"free\" and .limits.spaces==1) and ([.orgs[]|select(.org_id==\"selfserve\")][0].plan.id==\"pro\")' $body"
+else
+  skip "a new organization in the gateway console starts on Free: needs adapter 3 and the self-serve token"
+fi
+
+section "Members and invites, through the gateway's API"
+INVITEE="invitee.$(date +%s)@example.com"
+if [ "$GW_ADAPTER" -ge 3 ] 2>/dev/null && [ -n "${SELF_TOKEN:-}" ]; then
+  invite() { call POST "http://127.0.0.1:$GW/cx/v1/admin/console/invites" "${self[@]}" -d "{\"email\":\"$1\",\"org_id\":\"$2\",\"role\":\"${3:-member}\"}"; }
+  check "an admin invites a person to an organization" "[[ \"\$(invite $INVITEE selfserve)\" =~ ^20[01]$ ]]"
+  check "the same person can be invited to a second organization" "[[ \"\$(invite $INVITEE selfserve-team developer)\" =~ ^20[01]$ ]]"
+  check "a second invite to the same organization while one waits is refused (HTTP 409)" "[ \"\$(invite $INVITEE selfserve)\" = 409 ]"
+  check "the admin sees both invites" "[ \"\$(call GET http://127.0.0.1:$GW/cx/v1/admin/console/invites \"\${self[@]}\")\" = 200 ] && jq -e '[.invites[]|select(.email==\"$INVITEE\")]|length==2' $body"
+  check "an invite is withdrawn for one organization only" "[ \"\$(call DELETE \"http://127.0.0.1:$GW/cx/v1/admin/console/invites/$INVITEE?org=selfserve-team\" \"\${self[@]}\")\" = 200 ] && [ \"\$(call GET http://127.0.0.1:$GW/cx/v1/admin/console/invites \"\${self[@]}\")\" = 200 ] && jq -e '[.invites[]|select(.email==\"$INVITEE\")]|map(.org // .org_id)==[\"selfserve\"]' $body"
+  check "the admin lists the organization's members" "[ \"\$(call GET http://127.0.0.1:$GW/cx/v1/admin/console/orgs/selfserve/members \"\${self[@]}\")\" = 200 ] && jq -e '.members|type==\"array\"' $body"
+  check "another tenant's members are not found (HTTP 404)" "[ \"\$(call GET http://127.0.0.1:$GW/cx/v1/admin/console/orgs/acme/members \"\${self[@]}\")\" = 404 ]"
+  if [ -n "$SESSION" ]; then
+    cs=(-H "Cookie: $SESSION" -H 'x-cx-console: 1' -H 'content-type: application/json')
+    status=$(call GET "http://127.0.0.1:$GW/cx/v1/console/me" "${cs[@]}")
+    check "a signed-in person has a home organization and memberships" "[ $status = 200 ] && jq -e '(.home|startswith(\"u-\")) and ([.memberships[]|select(.relation==\"owner\")]|length>0)' $body"
+    check "the bill is linked from the console" "jq -e '.billing_url|test(\"/account\")' $body"
+    invite "$TENANT_EMAIL" selfserve >/dev/null
+    check "the person sees the invitation" "[ \"\$(call GET http://127.0.0.1:$GW/cx/v1/console/invitations \"\${cs[@]}\")\" = 200 ] && jq -e '[.invitations[]|select(.org_id==\"selfserve\")]|length==1' $body"
+    status=$(call POST "http://127.0.0.1:$GW/cx/v1/console/invitations/accept" "${cs[@]}" -d '{"org_id":"selfserve"}')
+    if [ "$status" = 403 ] && grep -qi verif "$body"; then
+      skip "accepting the invitation: ThunderID did not mark the test account's email verified"
+    else
+      check "the person accepts, keeps their own tenant and becomes a member" "[[ $status =~ ^20[01]$ ]] && [ \"\$(call GET http://127.0.0.1:$GW/cx/v1/console/me \"\${cs[@]}\")\" = 200 ] && jq -e '([.memberships[]|select(.org_id==\"selfserve\" and .relation==\"member\")]|length==1) and .home==\"$TENANT_ORG\"' $body"
+      check "accepting twice gives the same membership" "[[ \"\$(call POST http://127.0.0.1:$GW/cx/v1/console/invitations/accept \"\${cs[@]}\" -d '{\"org_id\":\"selfserve\"}')\" =~ ^20[01]$ ]]"
+      check "the person switches into the organization" "[ \"\$(call POST http://127.0.0.1:$GW/cx/v1/console/switch \"\${cs[@]}\" -d '{\"org_id\":\"selfserve\"}')\" = 200 ] && jq -e '.org_id==\"selfserve\"' $body"
+      check "switching into an organization they do not belong to is refused (HTTP 403)" "[ \"\$(call POST http://127.0.0.1:$GW/cx/v1/console/switch \"\${cs[@]}\" -d '{\"org_id\":\"acme\"}')\" = 403 ]"
+    fi
+  else
+    skip "accepting an invitation and switching: no one could sign in (above)"
+  fi
+else
+  skip "members and invites: needs adapter 3 and the self-serve token"
+fi
+
+section "Sign-in UI contract (the calls our sign-in pages make)"
+CUSTOM_GATE=$(helm -n "$NS" get values "$RELEASE" -a -o json | jq -r '.identity.customGate // false')
+# the branding job puts our flows and the console's CORS origin into ThunderID; it is a hook, so it may be gone once done
+BRANDED=0
+[ -f "${CHART:-charts/saas}/templates/thunder/branding-job.yaml" ] && \
+  [ "$(helm -n "$NS" get values "$RELEASE" -a -o json | jq -r '.thunderid.branding.enabled // false')" = true ] && BRANDED=1
+CONSOLE_HOST=$(helm -n "$NS" get values "$RELEASE" -a -o json | jq -r '.domains.console')
+loc=$(curl -sS -o /dev/null -w '%{redirect_url}' "http://127.0.0.1:$TH/oauth2/authorize?response_type=code&client_id=contextgw-console&redirect_uri=https://$CONSOLE_HOST/callback&scope=openid&state=s&code_challenge=E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM&code_challenge_method=S256")
+if [ "$CUSTOM_GATE" = true ]; then
+  check "authorize sends the browser to our sign-in page on the console host" "echo '$loc' | grep -q '^https://$CONSOLE_HOST/gate/'"
+else
+  check "authorize sends the browser to ThunderID's own sign-in page (customGate off)" "echo '$loc' | grep -q '/gate/' && ! echo '$loc' | grep -q '^https://$CONSOLE_HOST/'"
+fi
+ex=$(echo "$loc" | grep -o 'executionId=[^&]*' | cut -d= -f2)
+auth_id=$(echo "$loc" | grep -o 'authId=[^&]*' | cut -d= -f2)
+call POST "http://127.0.0.1:$TH/flow/execute" -H 'content-type: application/json' -d "{\"executionId\":\"$ex\"}" >/dev/null
+check "the first view offers sign-in and sign-up (action_001, action_signup)" "grep -q action_001 $body && grep -q action_signup $body"
+if [ "$BRANDED" -gt 0 ]; then
+  tok=$(json .challengeToken)
+  call POST "http://127.0.0.1:$TH/flow/execute" -H 'content-type: application/json' -d "{\"executionId\":\"$ex\",\"challengeToken\":\"$tok\",\"action\":\"action_signup\"}" >/dev/null
+  NEW_EMAIL="signup.$(date +%s)@example.com" NEW_PW="E2e-$(openssl rand -hex 8)!"
+  for _ in 1 2 3; do  # our flow asks once; a stock one asks for the attributes in a second step
+    [ "$(json '.flowStatus // empty')" = COMPLETE ] && break
+    [ -n "$(json '.assertion // empty')" ] && break
+    tok=$(json .challengeToken)
+    act=$(json '[.data.actions[]?|(.ref // .id)|select(test("signin|forgot|back";"i")|not)][0] // empty')
+    call POST "http://127.0.0.1:$TH/flow/execute" -H 'content-type: application/json' \
+      -d "{\"executionId\":\"$ex\",\"challengeToken\":\"$tok\",${act:+\"action\":\"$act\",}\"inputs\":{\"username\":\"$NEW_EMAIL\",\"email\":\"$NEW_EMAIL\",\"given_name\":\"Ada\",\"family_name\":\"Lovelace\",\"password\":\"$NEW_PW\"}}" >/dev/null
+  done
+  check "sign-up with email, first and last name and password completes" "[ \"\$(json '.flowStatus // empty')\" = COMPLETE ] || [ -n \"\$(json '.assertion // empty')\" ]"
+  assertion=$(json '.assertion // empty')
+  call POST "http://127.0.0.1:$TH/oauth2/auth/callback" -H 'content-type: application/json' -d "{\"authId\":\"$auth_id\",\"assertion\":\"$assertion\"}" >/dev/null
+  check "the callback returns to the console with a code" "jq -r '[..|strings|select(test(\"[?&]code=\"))][0] // empty' $body | grep -q '^https://$CONSOLE_HOST/callback'"
+  check "ThunderID allows the console's origin on the flow API (CORS)" "curl -sS -o /dev/null -D - -X OPTIONS -H 'Origin: https://$CONSOLE_HOST' -H 'Access-Control-Request-Method: POST' -H 'Access-Control-Request-Headers: content-type' http://127.0.0.1:$TH/flow/execute | grep -qi '^access-control-allow-origin: https://$CONSOLE_HOST'"
+else
+  skip "sign-up through our flow, the callback and CORS: the branding job is not in this install"
+fi
+
+section "The customer portal: operators and customers see different pages"
+if [ "$CP_ROUND2" = true ]; then
+  # sign-in is off in this install, so every call here is an operator (admin)
+  check "an operator is told the account pages are for customers (HTTP 403)" "[ \"\$(call GET http://127.0.0.1:$CP/api/account)\" = 403 ]"
+  check "a write without the console header is refused (HTTP 403)" "[ \"\$(call POST http://127.0.0.1:$CP/api/tenants -H 'content-type: application/json' -d '{\"tenant_id\":\"nohdr\",\"name\":\"No header\",\"gateway\":\"eu-1\"}')\" = 403 ]"
+  check "and nothing was made by it" "[ \"\$(call GET http://127.0.0.1:$CP/api/tenants)\" = 200 ] && jq -e '[.tenants[]|select(.tenant_id==\"nohdr\")]|length==0' $body"
+  check "the session reports the operator's role" "[ \"\$(call GET http://127.0.0.1:$CP/api/me)\" = 200 ] && jq -e '.role==\"admin\"' $body"
+else
+  skip "the customer portal: the control plane predates it (built from an older ref)"
+fi
+if [ -n "${CP_SRC:-}" ] && [ -f "$CP_SRC/tests/test_access.py" ]; then
+  # customer sessions, scope and the route table, against the control plane's own fakes: no Stripe, no real accounts
+  tests=(tests/test_access.py)
+  for t in test_portal test_billing test_webhook; do [ -f "$CP_SRC/tests/$t.py" ] && tests+=("tests/$t.py"); done
+  if out=$(cd "$CP_SRC" && env -u CP_STRIPE_KEY -u STRIPE_SECRET_KEY python -m pytest -q -p no:cacheprovider "${tests[@]}" 2>&1); then
+    ok "the control plane's access, portal and billing tests pass with its fakes ($(echo "$out" | tail -1))"
+  else
+    bad "the control plane's access, portal and billing tests pass with its fakes"
+    printf '%s\n' "$out" | tail -30
+  fi
+else
+  skip "customer sessions: they need the control plane's test fakes (set CP_SRC to its checkout)"
+fi
+
+section "Stripe"
+status=$(call GET "http://127.0.0.1:$CP/api/billing/stripe")
+if [ "$status" = 404 ]; then
+  skip "Stripe subscriptions: the control plane predates them"
+else
+  check "the Stripe status answers and holds no secret" "[ $status = 200 ] && ! grep -qE 'sk_(test|live)_|rk_(test|live)_|whsec_' $body"
+  cp_stripe=$(json '.configured // false')
+  check "an unsigned webhook is never accepted" "[[ ! \"\$(call POST http://127.0.0.1:$CP/api/public/stripe/webhook -H 'content-type: application/json' -d '{\"id\":\"evt_e2e\",\"type\":\"invoice.paid\"}')\" =~ ^2 ]]"
+  if [ "$cp_stripe" = true ]; then
+    check "Stripe runs in test mode in a test install" "[ \"\$(call GET http://127.0.0.1:$CP/api/billing/stripe)\" = 200 ] && jq -e '.mode==\"test\"' $body"
+  else
+    skip "Stripe sync health: no Stripe test key in this install"
+  fi
+fi
+
 section "A plugin installs in the background"
 MODULE=${E2E_MODULE:-multilingual}
-plugin() { call POST "http://127.0.0.1:$CP/api/gateways/eu-1/plugins" -H 'content-type: application/json' -d "{\"name\":\"$MODULE\",\"action\":\"install\"}"; }
+plugin() { cpcall POST "http://127.0.0.1:$CP/api/gateways/eu-1/plugins" -H 'content-type: application/json' -d "{\"name\":\"$MODULE\",\"action\":\"install\"}"; }
 status=$(plugin)
 JOB=$(json '.job_id // empty')
 check "installing $MODULE answers at once with a job (HTTP 202)" "[ $status = 202 ] && [ -n \"$JOB\" ]"
@@ -286,8 +457,14 @@ if [ "$status" = 200 ]; then
   [ "$status" = 201 ] || [ "$status" = 200 ] || skip "making an agent in ThunderID (HTTP $status)"
 fi
 status=$(call GET "http://127.0.0.1:$CP/api/agents")
-check "the control plane's agents page answers" "[ $status = 200 ] && jq -e 'has(\"configured\")' $body"
-if [ "$(json .configured)" = true ]; then
+check "the control plane's agents page answers" "[ $status = 200 ] && jq -e 'has(\"configured\") or has(\"sources\")' $body"
+if [ "$CP_ROUND2" = true ] && [ "$GW_ADAPTER" -ge 3 ] 2>/dev/null; then
+  check "it lists the gateway's agents with their source and tenant" "jq -e '[.agents[]|select(.name==\"first-admin\" and (.sources|index(\"gateway\")) and .tenant==\"acme\")]|length>0' $body"
+  check "a source that is off does not empty the list" "jq -e '.sources.gateways[\"eu-1\"].ok==true' $body"
+else
+  skip "the gateway's own agents in the control plane: needs adapter 3 and the newer control plane"
+fi
+if [ "$(json '.configured // .sources.identity.configured')" = true ]; then
   check "it lists the agent made in ThunderID" "jq -e '[.agents[]|select(.name==\"e2e-agent\")]|length>0' $body"
   if [ -n "$TENANT_ORG" ]; then check "the agent is tied to the tenant who owns it" "jq -e '[.agents[]|select(.name==\"e2e-agent\" and .tenant==\"$TENANT_ORG\")]|length>0' $body"; fi
 else
