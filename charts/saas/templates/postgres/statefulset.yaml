@@ -51,11 +51,11 @@ spec:
               valueFrom: {secretKeyRef: {name: {{ .Values.postgres.auth.existingSecret }}, key: contextgw-password}}
             - name: THUNDER_PASSWORD
               valueFrom: {secretKeyRef: {name: {{ .Values.postgres.auth.existingSecret }}, key: thunder-password}}
-          # the first start builds the data directory, slowly on a bucket: no liveness check until it is up, for up to 30 minutes
+          # the first start builds the data directory, slowly on a bucket: no liveness check until it is up, for up to two hours
           startupProbe:
             exec: {command: [pg_isready, -U, postgres, -h, 127.0.0.1]}
             periodSeconds: 10
-            failureThreshold: 180
+            failureThreshold: 720
           readinessProbe:
             exec: {command: [pg_isready, -U, postgres, -h, 127.0.0.1]}
             periodSeconds: 5
