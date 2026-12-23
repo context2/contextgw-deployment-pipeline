@@ -62,6 +62,8 @@ Actions, `deploy`, Run workflow: a chart version such as `0.1.0` (or `local` for
 
 The logins arrive in the chat space. Open `https://control.cxt2.xyz` and sign in with the ThunderID admin login: the first person to sign in becomes the admin.
 
+A person who signs in to the gateway console becomes a tenant with a workspace of their own (up to 3 organizations); see [Tenants](GUIDE.md#tenants).
+
 The full walkthrough is in [GUIDE.md](GUIDE.md).
 
 ## Release

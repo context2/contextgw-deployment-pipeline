@@ -104,7 +104,18 @@ page) with generated secrets on the first install, and keeps them on upgrade.
 
 Open `https://control.cxt2.xyz` and sign in with ThunderID's admin login from the chat message. **The first person to sign in becomes
 the control plane's admin.** For others, make the groups `cp-admin` (full access) and `cp-viewer` (read only) in ThunderID's console.
-A person who signs in to the gateway console for the first time waits for an admin's approval.
+
+### Tenants
+
+| What | How |
+|---|---|
+| A tenant | A person who signs in to the gateway console; no approval |
+| Their workspace | An organization of their own, on the Free plan |
+| The org limit | 3 per tenant, the workspace included (plan limit `orgs`) |
+| The control plane | Adopts the tenant on its next poll (60 s) |
+| `cx link` | Not needed by tenants; it still signs the operator in |
+| Plugin installs | Run in the background; the console shows progress until done |
+| Turn it off | `gateway.tenants.enabled: false` |
 
 ### 3. Check
 
