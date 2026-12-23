@@ -49,6 +49,8 @@ spec:
               valueFrom: {secretKeyRef: {name: {{ include "control.dbSecret" . }}, key: {{ .Values.gateway.database.key }}}}
             {{- if .Values.controlPlane.auth.disabled }}
             - {name: CP_AUTH, value: "off"}
+            # a test install binds all addresses; the control plane refuses that unless told it is a test
+            - {name: CP_AUTH_OFF_ANYWHERE, value: "1"}
             {{- else }}
             - {name: CP_OIDC_ISSUER, value: {{ required "auth.issuer is needed when sign-in is on" .Values.controlPlane.auth.issuer | quote }}}
             - {name: CP_OIDC_CLIENT_ID, value: {{ required "auth.clientId is needed when sign-in is on" .Values.controlPlane.auth.clientId | quote }}}
