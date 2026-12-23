@@ -14,7 +14,7 @@
         "recoveryFlowId": "0193c7a0-c200-7000-8000-000000000013",
         "isRecoveryFlowEnabled": true,
         "url": "https://${CONSOLE_HOST}",
-        "logoUrl": "https://${CONSOLE_HOST}/favicon.svg",
+        "logoUrl": "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjMgMyAyNiAyNiI+PHN0eWxlPi5se2ZpbGw6IzE4MTgxYn1AbWVkaWEgKHByZWZlcnMtY29sb3Itc2NoZW1lOmRhcmspey5se2ZpbGw6I2ZhZmFmYX19PC9zdHlsZT48Y2lyY2xlIGN4PSIxMi40IiBjeT0iMTYuMCIgcj0iOS4wIiBmaWxsPSIjMDA0NGY0Ii8+PGNpcmNsZSBjeD0iMTkuNiIgY3k9IjE2LjAiIHI9IjkuMCIgZmlsbD0iIzAwZmFiZSIvPjxwYXRoIGNsYXNzPSJsIiBkPSJNMTYuMCA3Ljc1MUE5LjAgOS4wIDAgMCAxIDE2LjAgMjQuMjQ5QTkuMCA5LjAgMCAwIDEgMTYuMCA3Ljc1MVoiLz48L3N2Zz4K",
         "tosUri": "${TERMS_URL}",
         "policyUri": "${PRIVACY_URL}"
       },
@@ -32,7 +32,7 @@
         "recoveryFlowId": "0193c7a0-c200-7000-8000-000000000013",
         "isRecoveryFlowEnabled": true,
         "url": "https://${CONTROL_HOST}",
-        "logoUrl": "https://${CONSOLE_HOST}/favicon.svg",
+        "logoUrl": "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjMgMyAyNiAyNiI+PHN0eWxlPi5se2ZpbGw6IzE4MTgxYn1AbWVkaWEgKHByZWZlcnMtY29sb3Itc2NoZW1lOmRhcmspey5se2ZpbGw6I2ZhZmFmYX19PC9zdHlsZT48Y2lyY2xlIGN4PSIxMi40IiBjeT0iMTYuMCIgcj0iOS4wIiBmaWxsPSIjMDA0NGY0Ii8+PGNpcmNsZSBjeD0iMTkuNiIgY3k9IjE2LjAiIHI9IjkuMCIgZmlsbD0iIzAwZmFiZSIvPjxwYXRoIGNsYXNzPSJsIiBkPSJNMTYuMCA3Ljc1MUE5LjAgOS4wIDAgMCAxIDE2LjAgMjQuMjQ5QTkuMCA5LjAgMCAwIDEgMTYuMCA3Ljc1MVoiLz48L3N2Zz4K",
         "tosUri": "${TERMS_URL}",
         "policyUri": "${PRIVACY_URL}"
       },
