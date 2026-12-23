@@ -60,8 +60,6 @@ spec:
             {{- if .Values.controlPlane.signupGateway }}
             - {name: CP_SIGNUP_GATEWAY, value: {{ .Values.controlPlane.signupGateway | quote }}}
             {{- end }}
-            {{- if .Values.controlPlane.idp.url }}
-            - {name: CP_IDP_URL, value: {{ .Values.controlPlane.idp.url | quote }}}
             {{- if .Values.bootstrap.registerGateway }}
             # the gateway beside it, registered once at start; the poller connects it
             - {name: CP_GATEWAY_ID, value: {{ .Values.bootstrap.gatewayId | quote }}}
@@ -71,6 +69,8 @@ spec:
             - name: CP_GATEWAY_SECRET
               valueFrom: {secretKeyRef: {name: {{ include "contextgw.controlSecret" . }}, key: {{ .Values.gateway.control.secretKey }}}}
             {{- end }}
+            {{- if .Values.controlPlane.idp.url }}
+            - {name: CP_IDP_URL, value: {{ .Values.controlPlane.idp.url | quote }}}
             {{- if .Values.controlPlane.idp.resource }}
             - {name: CP_IDP_RESOURCE, value: {{ .Values.controlPlane.idp.resource | quote }}}
             {{- end }}
