@@ -1,7 +1,7 @@
 {{- if .Values.ingress.enabled }}
 {{- $hosts := list
   (dict "name" "console" "host" .Values.domains.console "service" "contextgw" "port" .Values.gateway.service.port)
-  (dict "name" "thunderid" "host" .Values.domains.thunderid "service" "thunderid" "port" 8090) }}
+  (dict "name" "thunder" "host" .Values.domains.thunderid "service" "thunderid" "port" 8090) }}
 {{- if .Values.controlPlane.enabled }}
 {{- $hosts = append $hosts (dict "name" "control" "host" .Values.domains.control "service" "contextgw-cp" "port" .Values.controlPlane.service.port) }}
 {{- end }}
@@ -13,7 +13,7 @@
 apiVersion: networking.k8s.io/v1
 kind: Ingress
 metadata:
-  name: contextgw-{{ $h.name }}
+  name: {{ $h.name }}
   labels: {app.kubernetes.io/part-of: contextgw}
   annotations:
     cert-manager.io/cluster-issuer: {{ $.Values.ingress.clusterIssuer }}
@@ -21,7 +21,7 @@ spec:
   ingressClassName: {{ $.Values.ingress.className }}
   tls:
     - hosts: [{{ $h.host }}]
-      secretName: contextgw-{{ $h.name }}-tls
+      secretName: {{ $h.name }}-tls
   rules:
     - host: {{ $h.host }}
       http:

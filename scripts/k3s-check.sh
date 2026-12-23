@@ -29,7 +29,7 @@ section "The ingress and its certificates"
 check "four ingresses on traefik" "[ \"\$(k get ingress -o json | jq '[.items[]|select(.spec.ingressClassName==\"traefik\")]|length')\" = 4 ]"
 check "each has a certificate request from the issuer" "k get certificate -o json | jq -e '[.items[]|select(.spec.issuerRef.name==\"letsencrypt\")]|length==4'"
 check "the certificates are issued" "k wait --for=condition=Ready certificate --all --timeout=240s"
-for pair in contextgw-console contextgw-control contextgw-thunderid contextgw-obs; do
+for pair in console control thunder obs; do
   check "the secret $pair-tls holds a certificate" "k get secret $pair-tls -o jsonpath='{.data.tls\\.crt}' | base64 -d | openssl x509 -noout -subject"
 done
 
