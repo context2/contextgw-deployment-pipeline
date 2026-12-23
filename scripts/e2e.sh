@@ -77,11 +77,11 @@ check "ThunderID takes that resource for the console client" "! authorize $RES |
 section "The gateway console signs in with ThunderID, with a client the chart made"
 SSO_ID=$(kubectl -n saas get secret contextgw-sso -o jsonpath='{.data.SSO_CLIENT_ID}' | base64 -d)
 SSO_SECRET=$(kubectl -n saas get secret contextgw-sso -o jsonpath='{.data.SSO_CLIENT_SECRET}' | base64 -d)
-token_error() { curl -sS -u "$1:$2" -d grant_type=authorization_code -d code=not-a-code -d "redirect_uri=https://console.cxt2.xyz/console/callback" \
+token_error() { curl -sS -u "$1:$2" -d grant_type=authorization_code -d code=not-a-code -d "redirect_uri=https://console.cxt2.xyz/callback" \
   "http://127.0.0.1:$TH/oauth2/token" | jq -r '.error // .code // "none"'; }
 check "the chart made a client id and a secret" "[ -n '$SSO_ID' ] && [ \${#SSO_SECRET} -ge 32 ]"
 check "ThunderID knows the client and its secret (a bad code is refused, the client is not)" "[ \"\$(token_error '$SSO_ID' '$SSO_SECRET')\" != invalid_client ] && [ \"\$(token_error '$SSO_ID' wrong-secret)\" = invalid_client ]"
-check "single sign-on is on in the gateway: its sign-in route exists" "[ \"\$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:$GW/console/login)\" != 404 ]"
+check "single sign-on is on in the gateway: its sign-in route exists" "[ \"\$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:$GW/login)\" != 404 ]"
 
 section "ThunderID has the control plane's two clients, made by the chart"
 CP_ID=$(helm -n saas get values contextgw -a -o json | jq -r '.controlPlane.auth.clientId')
@@ -96,7 +96,7 @@ check "the Users client gets a token with client credentials" "users_token | jq 
 
 section "A person can start a sign-in at both clients"
 sign_in() { curl -sS -o /dev/null -w '%{http_code} %{redirect_url}' "http://127.0.0.1:$TH/oauth2/authorize?response_type=code&client_id=$1&redirect_uri=$2&scope=openid&state=s&code_challenge=E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM&code_challenge_method=S256"; }
-check "the gateway console's client sends a person to the sign-in page" "sign_in contextgw-console https://console.cxt2.xyz/console/callback | grep -E '^30[0-9] ' | grep -vq 'error='"
+check "the gateway console's client sends a person to the sign-in page" "sign_in contextgw-console https://console.cxt2.xyz/callback | grep -E '^30[0-9] ' | grep -vq 'error='"
 check "the control plane's client sends a person to the sign-in page" "sign_in contextgw-control https://control.cxt2.xyz/auth/callback | grep -E '^30[0-9] ' | grep -vq 'error='"
 
 section "A person can create an account at the console's client, and not at the control plane's"
@@ -107,7 +107,7 @@ sign_up_actions() {
   curl -sS -X POST "http://127.0.0.1:$TH/flow/execute" -H 'content-type: application/json' \
     -d "{\"executionId\":\"$ex\",\"challengeToken\":\"$tok\",\"action\":\"action_signup\"}" | jq -r '[.data.actions[]?.ref]|sort|join(",")'
 }
-check "the console's client opens the sign-up page (it offers a way back to sign-in)" "sign_up_actions contextgw-console https://console.cxt2.xyz/console/callback | grep -q action_signin"
+check "the console's client opens the sign-up page (it offers a way back to sign-in)" "sign_up_actions contextgw-console https://console.cxt2.xyz/callback | grep -q action_signin"
 check "the control plane's client stays on the sign-in page (no sign-up)" "! sign_up_actions contextgw-control https://control.cxt2.xyz/auth/callback | grep -q action_signin"
 
 section "The control plane manages the gateway"

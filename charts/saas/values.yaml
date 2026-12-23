@@ -63,6 +63,8 @@ gateway:
   # People sign in to the console with ThunderID. The chart makes the client (its secret is generated) in ThunderID and sets it here.
   # A new person waits for an admin's approval, and `cx link` still signs an admin in.
   sso: {enabled: true, clientId: contextgw-console}
+  # The console is served at the root of its host: https://console.cxt2.xyz/. Set /console to keep the old path.
+  console: {base: /}
   control: {enabled: true, issuer: control.cxt2.xyz, existingSecret: contextgw-control, secretKey: CONTROL_PLANE_SECRET, secret: "", consoleHost: console.cxt2.xyz}
   valkey: {url: "redis://valkey:6379"}
   # The gateway's own settings for the SaaS; they are merged over the gateway's defaults

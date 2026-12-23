@@ -5,6 +5,7 @@
 {{- $secret := "" }}
 {{- if $gwOn }}{{- $secret = include "saas.keep" (dict "ns" $ns "secret" "contextgw-sso" "key" "SSO_CLIENT_SECRET") }}{{- end }}
 {{- $base := printf "https://%s" .Values.domains.console }}
+{{- $p := trimSuffix "/" .Values.gateway.console.base }}
 {{- $cpBase := .Values.controlPlane.baseUrl }}
 {{- $cpId := .Values.controlPlane.auth.clientId }}
 {{- $idpId := .Values.controlPlane.idp.clientId }}
@@ -87,9 +88,9 @@ data:
           clientId: {{ $id | quote }}
           clientSecret: {{ $secret | quote }}
           redirectUris:
-            - {{ printf "%s/console/callback" $base | quote }}
+            - {{ printf "%s%s/callback" $base $p | quote }}
           postLogoutRedirectUris:
-            - {{ printf "%s/console" $base | quote }}
+            - {{ printf "%s%s/" $base $p | quote }}
           grantTypes: [authorization_code, refresh_token]
           responseTypes: [code]
           tokenEndpointAuthMethod: client_secret_basic

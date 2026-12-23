@@ -46,7 +46,7 @@ text = "\n".join([
     "Sign in with the ThunderID admin login above. The first person to sign in becomes the admin; add others to the groups cp-admin or cp-viewer in ThunderID.",
     "",
     "*Gateway console*",
-    f"https://{e('CONSOLE')}/console",
+    f"https://{e('CONSOLE')}",
     line("control secret (the control plane signs with it)", e("control")),
     "",
     "*OpenObserve* (logs, traces, metrics)",
