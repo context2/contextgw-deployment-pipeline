@@ -1,10 +1,10 @@
 apiVersion: v1
 kind: Service
 metadata:
-  name: {{ include "contextgw.fullname" . }}
-  labels: {{- include "contextgw.labels" . | nindent 4 }}
+  name: {{ include "gateway.fullname" . }}
+  labels: {{- include "gateway.labels" . | nindent 4 }}
 spec:
   type: ClusterIP
-  selector: {{- include "contextgw.selector" . | nindent 4 }}
+  selector: {{- include "gateway.selector" . | nindent 4 }}
   ports:
     - {name: http, port: {{ .Values.gateway.service.port }}, targetPort: http}

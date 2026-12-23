@@ -7,8 +7,8 @@ How to put the SaaS on a K3s cluster, from nothing to signed in. The `deploy` wo
 
 | Service | Public name | What it is |
 |---|---|---|
-| `contextgw` | `console.cxt2.xyz` | Gateway and console, 1 to 4 replicas |
-| `contextgw-cp` | `control.cxt2.xyz` | Control plane |
+| `gateway` | `console.cxt2.xyz` | Gateway and console, 1 to 4 replicas |
+| `control` | `control.cxt2.xyz` | Control plane |
 | `thunderid` | `thunder.cxt2.xyz` | Users and sign-in |
 | `openobserve` | `obs.cxt2.xyz` | Logs, traces, metrics |
 | `postgres`, `valkey` | none | Database and cache, cluster only |
@@ -131,7 +131,7 @@ Keep the chat space small and private. To read the logins again:
 
 ```bash
 kubectl -n saas get secret thunderid-admin-credentials -o jsonpath='{.data.admin-password}' | base64 -d
-kubectl -n saas get secret contextgw-openobserve -o jsonpath='{.data.ZO_ROOT_USER_PASSWORD}' | base64 -d
+kubectl -n saas get secret openobserve-auth -o jsonpath='{.data.ZO_ROOT_USER_PASSWORD}' | base64 -d
 ```
 
 ## Upgrade, roll back
@@ -156,7 +156,7 @@ kubectl -n saas get secret contextgw-openobserve -o jsonpath='{.data.ZO_ROOT_USE
 | A certificate stays `False` | `kubectl -n saas describe certificate`; DNS and port 80 |
 | Control plane sign-in refused | `kubectl -n saas logs job/thunderid-setup` |
 | A pod stays `ContainerCreating` on R2 | R2 token or `R2_ACCOUNT_ID`: `kubectl -n kube-system logs ds/csi-s3` |
-| No mail | `kubectl -n saas logs deploy/contextgw-cp`; the sender's domain must be verified in Resend |
+| No mail | `kubectl -n saas logs deploy/control`; the sender's domain must be verified in Resend |
 | Down after a restart | `kubectl -n saas get pods`; `postgres-0`, or `DB_DSN` when set, must be reachable |
 
 ## Not covered yet

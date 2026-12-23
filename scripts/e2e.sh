@@ -38,7 +38,7 @@ wait_for() { # name, seconds, command
 
 section "What was deployed"
 check "namespace $NS exists" "kubectl get ns $NS"
-for svc in contextgw contextgw-cp thunderid postgres valkey openobserve; do
+for svc in gateway control thunderid postgres valkey openobserve; do
   check "service $svc is a ClusterIP" "[ \"\$(kubectl -n $NS get svc $svc -o jsonpath='{.spec.type}')\" = ClusterIP ]"
 done
 check "no service is exposed outside the cluster" "[ -z \"\$(kubectl -n $NS get svc -o json | jq -r '.items[]|select(.spec.type!=\"ClusterIP\")|.metadata.name')\" ]"
@@ -51,8 +51,8 @@ check "every pod is ready" "kubectl -n $NS get pods -o json | jq -e '[.items[]|s
 check "no pod restarted" "kubectl -n $NS get pods -o json | jq -e '[.items[].status.containerStatuses[]?.restartCount]|add//0 < 3'"
 
 section "The services answer"
-forward contextgw-cp $CP 8200
-forward contextgw $GW 8080
+forward control $CP 8200
+forward gateway $GW 8080
 forward thunderid $TH 8090
 forward openobserve $OO 5080
 forward mailpit $MP 8025
@@ -75,8 +75,8 @@ check "the console's resource indicator is the seeded System resource server" "c
 check "ThunderID takes that resource for the console client" "! authorize $RES | grep -q invalid_target"
 
 section "The gateway console signs in with ThunderID, with a client the chart made"
-SSO_ID=$(kubectl -n saas get secret contextgw-sso -o jsonpath='{.data.SSO_CLIENT_ID}' | base64 -d)
-SSO_SECRET=$(kubectl -n saas get secret contextgw-sso -o jsonpath='{.data.SSO_CLIENT_SECRET}' | base64 -d)
+SSO_ID=$(kubectl -n saas get secret gateway-sso -o jsonpath='{.data.SSO_CLIENT_ID}' | base64 -d)
+SSO_SECRET=$(kubectl -n saas get secret gateway-sso -o jsonpath='{.data.SSO_CLIENT_SECRET}' | base64 -d)
 token_error() { curl -sS -u "$1:$2" -d grant_type=authorization_code -d code=not-a-code -d "redirect_uri=https://console.cxt2.xyz/callback" \
   "http://127.0.0.1:$TH/oauth2/token" | jq -r '.error // .code // "none"'; }
 check "the chart made a client id and a secret" "[ -n '$SSO_ID' ] && [ \${#SSO_SECRET} -ge 32 ]"
@@ -85,9 +85,9 @@ check "single sign-on is on in the gateway: its sign-in route exists" "[ \"\$(cu
 
 section "ThunderID has the control plane's two clients, made by the chart"
 CP_ID=$(helm -n saas get values contextgw -a -o json | jq -r '.controlPlane.auth.clientId')
-CP_SECRET=$(kubectl -n saas get secret contextgw-cp-auth -o jsonpath='{.data.CP_OIDC_CLIENT_SECRET}' | base64 -d)
+CP_SECRET=$(kubectl -n saas get secret control-auth -o jsonpath='{.data.CP_OIDC_CLIENT_SECRET}' | base64 -d)
 USERS_ID=$(helm -n saas get values contextgw -a -o json | jq -r '.controlPlane.idp.clientId')
-USERS_SECRET=$(kubectl -n saas get secret contextgw-cp-idp -o jsonpath='{.data.CP_IDP_CLIENT_SECRET}' | base64 -d)
+USERS_SECRET=$(kubectl -n saas get secret control-idp -o jsonpath='{.data.CP_IDP_CLIENT_SECRET}' | base64 -d)
 post_error() { curl -sS "$@" "http://127.0.0.1:$TH/oauth2/token" | jq -r '.error // "none"'; }
 check "the sign-in client knows its secret (a bad code is refused, the client is not)" "[ \"\$(post_error -d client_id=$CP_ID -d client_secret=$CP_SECRET -d grant_type=authorization_code -d code=x -d redirect_uri=https://control.cxt2.xyz/auth/callback -d code_verifier=x)\" != invalid_client ] && [ \"\$(post_error -d client_id=$CP_ID -d client_secret=wrong -d grant_type=authorization_code -d code=x -d redirect_uri=https://control.cxt2.xyz/auth/callback -d code_verifier=x)\" = invalid_client ]"
 users_token() { curl -sS -u "$USERS_ID:$USERS_SECRET" -d grant_type=client_credentials -d scope=system -d resource=https://localhost:8090/mcp "http://127.0.0.1:$TH/oauth2/token"; }
@@ -154,23 +154,23 @@ status=$(call GET "http://127.0.0.1:$GW/cx/v1/admin/console/orgs" "${auth[@]}")
 check "the organizations page names no model" "! grep -qiE 'jev|typesafe|bge|minilm|embedder|reranker|ms-marco|\"models\"' $body"
 
 section "The gateway's telemetry reaches OpenObserve"
-OO_BASIC=$(k get secret contextgw-openobserve -o jsonpath='{.data.OPENOBSERVE_BASIC}' | base64 -d)
-check "the gateway sends to OpenObserve" "[ \"\$(k get deploy contextgw -o jsonpath='{.spec.template.spec.containers[0].env[?(@.name==\"OTLP_ENDPOINT\")].value}')\" = http://openobserve:5080/api/default ]"
+OO_BASIC=$(k get secret openobserve-auth -o jsonpath='{.data.OPENOBSERVE_BASIC}' | base64 -d)
+check "the gateway sends to OpenObserve" "[ \"\$(k get deploy gateway -o jsonpath='{.spec.template.spec.containers[0].env[?(@.name==\"OTLP_ENDPOINT\")].value}')\" = http://openobserve:5080/api/default ]"
 if wait_for streams 240 "curl -fsS -H 'Authorization: Basic $OO_BASIC' 'http://127.0.0.1:$OO/api/default/streams?type=traces' | jq -e '.list|length>0'"; then
   ok "a stream of the gateway's telemetry appears in OpenObserve"
 else
   bad "a stream of the gateway's telemetry appears in OpenObserve"
   for kind in logs traces metrics; do printf -- '--- OpenObserve %s streams: ' "$kind"; curl -s -H "Authorization: Basic $OO_BASIC" "http://127.0.0.1:$OO/api/default/streams?type=$kind" | head -c 400; echo; done
-  echo '--- the gateway pod, telemetry lines'; k logs deploy/contextgw --tail=400 2>&1 | grep -iE 'otel|otlp|collector|telemetry|exporter' | tail -15
+  echo '--- the gateway pod, telemetry lines'; k logs deploy/gateway --tail=400 2>&1 | grep -iE 'otel|otlp|collector|telemetry|exporter' | tail -15
   echo '--- OpenObserve log'; k logs statefulset/openobserve --tail=25 2>&1
 fi
 
 section "Data survives a restart"
 k delete pod -l app.kubernetes.io/name=contextgw-cp --wait=true >/dev/null 2>&1
-k rollout status deploy/contextgw-cp --timeout=180s >/dev/null 2>&1
+k rollout status deploy/control --timeout=180s >/dev/null 2>&1
 wait_for cp 60 "curl -fsS http://127.0.0.1:$CP/healthz"
 pids+=("") # the port-forward died with the pod
-forward contextgw-cp $CP 8200
+forward control $CP 8200
 wait_for cp 60 "curl -fsS http://127.0.0.1:$CP/healthz"
 check "the tenant is still there after the control plane restarted" "[ \"\$(call GET http://127.0.0.1:$CP/api/tenants)\" = 200 ] && jq -e '.tenants|map(.tenant_id)|index(\"acme\")!=null' $body"
 k delete pod postgres-0 --wait=true >/dev/null 2>&1
@@ -178,13 +178,13 @@ k rollout status statefulset/postgres --timeout=240s >/dev/null 2>&1
 check "PostgreSQL came back with its data on the local volume" "wait_for pg 120 \"kubectl -n $NS exec postgres-0 -- psql -U postgres -d contextgw -tAc 'select count(*) from \\\"CP_STATE\\\"'\""
 
 section "It scales"
-k patch hpa/contextgw --type merge -p '{"spec":{"minReplicas":2}}' >/dev/null 2>&1
-check "the gateway runs two replicas" "wait_for scale 240 \"[ \\\"\\\$(kubectl -n $NS get deploy contextgw -o jsonpath='{.status.readyReplicas}')\\\" = 2 ]\""
+k patch hpa/gateway --type merge -p '{"spec":{"minReplicas":2}}' >/dev/null 2>&1
+check "the gateway runs two replicas" "wait_for scale 240 \"[ \\\"\\\$(kubectl -n $NS get deploy gateway -o jsonpath='{.status.readyReplicas}')\\\" = 2 ]\""
 check "both replicas share the node's local volume" "[ \"\$(kubectl -n $NS get pods -l app.kubernetes.io/name=contextgw -o json | jq '[.items[].spec.nodeName]|unique|length')\" = 1 ]"
 ok_calls=0
 for _ in $(seq 1 20); do [ "$(call GET "http://127.0.0.1:$GW/cx/v1/capabilities" "${auth[@]}")" = 200 ] && ok_calls=$((ok_calls + 1)); done
 check "requests succeed while two replicas serve ($ok_calls of 20)" "[ $ok_calls -ge 18 ]"
-k patch hpa/contextgw --type merge -p '{"spec":{"minReplicas":1}}' >/dev/null 2>&1
+k patch hpa/gateway --type merge -p '{"spec":{"minReplicas":1}}' >/dev/null 2>&1
 
 section "An upgrade rolls out without losing anything"
 if helm status "$RELEASE" -n "$NS" >/dev/null 2>&1; then
@@ -195,15 +195,15 @@ if helm status "$RELEASE" -n "$NS" >/dev/null 2>&1; then
     bad "helm upgrade finished"
     printf '%s\n' "$upgrade" | tail -20
   fi
-  check "the gateway is ready after the upgrade" "wait_for up 120 \"kubectl -n $NS rollout status deploy/contextgw --timeout=5s\""
-  pkill -f "port-forward svc/contextgw $GW" || true  # the old pod went away with the rollout, and its forward with it
-  forward contextgw $GW 8080
+  check "the gateway is ready after the upgrade" "wait_for up 120 \"kubectl -n $NS rollout status deploy/gateway --timeout=5s\""
+  pkill -f "port-forward svc/gateway $GW" || true  # the old pod went away with the rollout, and its forward with it
+  forward gateway $GW 8080
   check "the tenant's token still works after the upgrade" "wait_for tok 90 \"[ \\\"\\\$(curl -s -o /dev/null -w '%{http_code}' -H 'Authorization: Bearer $TOKEN' http://127.0.0.1:$GW/cx/v1/capabilities)\\\" = 200 ]\""
 fi
 
 printf '\n%s passed, %s failed\n' "$pass" "$fail"
 if [ "$fail" -ne 0 ]; then
   printf '\n== Pods\n'; kubectl -n "$NS" get pods -o wide
-  for d in contextgw contextgw-cp thunderid-deployment; do printf '\n== logs: %s\n' "$d"; k logs deploy/"$d" --tail=40 2>&1 | tail -40; done
+  for d in gateway control thunderid-deployment; do printf '\n== logs: %s\n' "$d"; k logs deploy/"$d" --tail=40 2>&1 | tail -40; done
   exit 1
 fi

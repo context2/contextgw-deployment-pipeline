@@ -18,10 +18,10 @@ mask() { [ -z "${GITHUB_ACTIONS:-}" ] || for v in "$@"; do [ -z "$v" ] || echo "
 thunder_user="admin"
 thunder_pass=$(val thunderid-admin password)
 [ -n "$thunder_pass" ] || thunder_pass=$(val thunderid-admin-credentials admin-password)
-oo_user=$(val contextgw-openobserve ZO_ROOT_USER_EMAIL)
-oo_pass=$(val contextgw-openobserve ZO_ROOT_USER_PASSWORD)
-control=$(val contextgw-control CONTROL_PLANE_SECRET)
-pg_pass=$(val contextgw-db postgres-password)
+oo_user=$(val openobserve-auth ZO_ROOT_USER_EMAIL)
+oo_pass=$(val openobserve-auth ZO_ROOT_USER_PASSWORD)
+control=$(val control-secret CONTROL_PLANE_SECRET)
+pg_pass=$(val database postgres-password)
 mask "$thunder_pass" "$oo_pass" "$control" "$pg_pass"
 
 export NS thunder_user thunder_pass oo_user oo_pass control pg_pass

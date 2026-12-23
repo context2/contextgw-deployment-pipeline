@@ -2,22 +2,22 @@
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: {{ include "cp.fullname" . }}
-  labels: {{- include "cp.labels" . | nindent 4 }}
+  name: {{ include "control.fullname" . }}
+  labels: {{- include "control.labels" . | nindent 4 }}
 spec:
   replicas: {{ .Values.controlPlane.replicaCount }}
   # The state is one document, so the old pod stops before the new one starts
   strategy: {type: Recreate}
   selector:
-    matchLabels: {{- include "cp.selector" . | nindent 6 }}
+    matchLabels: {{- include "control.selector" . | nindent 6 }}
   template:
     metadata:
-      labels: {{- include "cp.labels" . | nindent 8 }}
+      labels: {{- include "control.labels" . | nindent 8 }}
       {{- with .Values.controlPlane.podAnnotations }}
       annotations: {{- toYaml . | nindent 8 }}
       {{- end }}
     spec:
-      serviceAccountName: {{ include "cp.fullname" . }}
+      serviceAccountName: {{ include "control.fullname" . }}
       automountServiceAccountToken: false
       enableServiceLinks: false
       {{- with .Values.controlPlane.imagePullSecrets }}
@@ -41,7 +41,7 @@ spec:
             - {name: CP_BASE_URL, value: {{ required "controlPlane.baseUrl is the address of the console" .Values.controlPlane.baseUrl | quote }}}
             - {name: CP_POLL_SECONDS, value: {{ .Values.controlPlane.pollSeconds | quote }}}
             - name: CP_DSN
-              valueFrom: {secretKeyRef: {name: {{ include "cp.dbSecret" . }}, key: {{ .Values.gateway.database.key }}}}
+              valueFrom: {secretKeyRef: {name: {{ include "control.dbSecret" . }}, key: {{ .Values.gateway.database.key }}}}
             {{- if .Values.controlPlane.auth.disabled }}
             - {name: CP_AUTH, value: "off"}
             {{- else }}
@@ -53,9 +53,9 @@ spec:
             - {name: CP_ADMIN_GROUP, value: {{ .Values.controlPlane.auth.adminGroup | quote }}}
             - {name: CP_VIEWER_GROUP, value: {{ .Values.controlPlane.auth.viewerGroup | quote }}}
             - name: CP_OIDC_CLIENT_SECRET
-              valueFrom: {secretKeyRef: {name: {{ include "cp.authSecret" . }}, key: CP_OIDC_CLIENT_SECRET}}
+              valueFrom: {secretKeyRef: {name: {{ include "control.authSecret" . }}, key: CP_OIDC_CLIENT_SECRET}}
             - name: CP_SESSION_SECRET
-              valueFrom: {secretKeyRef: {name: {{ include "cp.authSecret" . }}, key: CP_SESSION_SECRET}}
+              valueFrom: {secretKeyRef: {name: {{ include "control.authSecret" . }}, key: CP_SESSION_SECRET}}
             {{- end }}
             {{- if .Values.controlPlane.signupGateway }}
             - {name: CP_SIGNUP_GATEWAY, value: {{ .Values.controlPlane.signupGateway | quote }}}
@@ -65,9 +65,9 @@ spec:
             - {name: CP_GATEWAY_ID, value: {{ .Values.bootstrap.gatewayId | quote }}}
             - {name: CP_GATEWAY_NAME, value: {{ .Values.bootstrap.gatewayName | quote }}}
             - {name: CP_GATEWAY_REGION, value: {{ .Values.bootstrap.region | quote }}}
-            - {name: CP_GATEWAY_URL, value: {{ printf "http://%s:%v" (include "contextgw.fullname" .) .Values.gateway.service.port | quote }}}
+            - {name: CP_GATEWAY_URL, value: {{ printf "http://%s:%v" (include "gateway.fullname" .) .Values.gateway.service.port | quote }}}
             - name: CP_GATEWAY_SECRET
-              valueFrom: {secretKeyRef: {name: {{ include "contextgw.controlSecret" . }}, key: {{ .Values.gateway.control.secretKey }}}}
+              valueFrom: {secretKeyRef: {name: {{ include "gateway.controlSecret" . }}, key: {{ .Values.gateway.control.secretKey }}}}
             {{- end }}
             {{- if .Values.controlPlane.idp.url }}
             - {name: CP_IDP_URL, value: {{ .Values.controlPlane.idp.url | quote }}}
@@ -76,7 +76,7 @@ spec:
             {{- end }}
             - {name: CP_IDP_CLIENT_ID, value: {{ .Values.controlPlane.idp.clientId | quote }}}
             - name: CP_IDP_CLIENT_SECRET
-              valueFrom: {secretKeyRef: {name: {{ include "cp.idpSecret" . }}, key: CP_IDP_CLIENT_SECRET}}
+              valueFrom: {secretKeyRef: {name: {{ include "control.idpSecret" . }}, key: CP_IDP_CLIENT_SECRET}}
             {{- end }}
             {{- with .Values.controlPlane.mail }}
             {{- if .existingSecret }}

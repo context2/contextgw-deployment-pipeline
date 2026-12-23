@@ -21,10 +21,10 @@ ok200() { [ "$(curl -ksS -o /dev/null -w '%{http_code}' --resolve "$1:443:127.0.
 wait_for() { for _ in $(seq 1 "$(($1 / 3))"); do eval "$2" >/dev/null 2>&1 && return 0; sleep 3; done; return 1; }
 
 section "Every claim is on its own prefix in the bucket"
-for row in data-postgres-0:postgres:postgres contextgw-data:gateway:gateway data-openobserve-0:openobserve:openobserve \
-  thunderid-certs-pvc:thunderid-certs:thunder/certs thunderid-secrets-pvc:thunderid-secrets:thunder/secrets; do
+for row in data-postgres-0:postgres:postgres gateway-data:gateway:gateway data-openobserve-0:openobserve:openobserve \
+  thunderid-certs-pvc:thunder-certs:thunder/certs thunderid-secrets-pvc:thunder-secrets:thunder/secrets; do
   IFS=: read -r claim name prefix <<< "$row"
-  pv="contextgw-$NS-r2-$name"
+  pv="$NS-r2-$name"
   check "$claim is Bound to $pv" "[ \"\$(k get pvc $claim -o jsonpath='{.status.phase}/{.spec.volumeName}')\" = Bound/$pv ]"
   check "$pv is $BUCKET/$prefix through the S3 driver" "[ \"\$(kubectl get pv $pv -o jsonpath='{.spec.csi.driver} {.spec.csi.volumeHandle}')\" = 'ru.yandex.s3.csi $BUCKET/$prefix' ]"
 done
@@ -34,10 +34,10 @@ check "PostgreSQL's data directory is a FUSE mount" "k exec postgres-0 -c postgr
 
 section "The pods"
 check "postgres-0 is ready" "k wait --for=condition=Ready pod/postgres-0 --timeout=300s"
-check "the gateway is ready" "k rollout status deploy/contextgw --timeout=300s"
+check "the gateway is ready" "k rollout status deploy/gateway --timeout=300s"
 check "ThunderID is ready" "k rollout status deploy/thunderid-deployment --timeout=300s"
 check "OpenObserve is ready" "k rollout status sts/openobserve --timeout=300s"
-check "the control plane is ready" "k rollout status deploy/contextgw-cp --timeout=300s"
+check "the control plane is ready" "k rollout status deploy/control --timeout=300s"
 check "console.cxt2.xyz reaches the gateway" "wait_for 120 'ok200 console.cxt2.xyz /cx/v1/health/ready'"
 check "thunder.cxt2.xyz reaches ThunderID" "wait_for 120 'ok200 thunder.cxt2.xyz /health/readiness'"
 check "control.cxt2.xyz reaches the control plane" "wait_for 120 'ok200 control.cxt2.xyz /healthz'"

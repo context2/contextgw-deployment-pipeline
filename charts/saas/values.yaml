@@ -59,13 +59,13 @@ gateway:
   autoscaling: {enabled: true, minReplicas: 1, maxReplicas: 4, targetCPUUtilizationPercentage: 70}
   podDisruptionBudget: {enabled: true, maxUnavailable: 1}
   service: {port: 8080}
-  database: {existingSecret: contextgw-db, key: gateway-dsn, dsn: ""}
+  database: {existingSecret: database, key: gateway-dsn, dsn: ""}
   # People sign in to the console with ThunderID. The chart makes the client (its secret is generated) in ThunderID and sets it here.
   # A new person waits for an admin's approval, and `cx link` still signs an admin in.
   sso: {enabled: true, clientId: contextgw-console}
   # The console is served at the root of its host: https://console.cxt2.xyz/. Set /console to keep the old path.
   console: {base: /}
-  control: {enabled: true, issuer: control.cxt2.xyz, existingSecret: contextgw-control, secretKey: CONTROL_PLANE_SECRET, secret: "", consoleHost: console.cxt2.xyz}
+  control: {enabled: true, issuer: control.cxt2.xyz, existingSecret: control-secret, secretKey: CONTROL_PLANE_SECRET, secret: "", consoleHost: console.cxt2.xyz}
   valkey: {url: "redis://valkey:6379"}
   # The gateway's own settings for the SaaS; they are merged over the gateway's defaults
   config:
@@ -96,10 +96,10 @@ controlPlane:
   signupGateway: ""
   # no database setting of its own: it uses gateway.database, so the gateway and the control plane always share one DSN
   # ThunderID makes the control plane's two clients when it is first set up; their secrets are generated into the Secrets
-  # contextgw-cp-auth and contextgw-cp-idp. The first person to sign in becomes the admin (firstAdmin), unless a group is set up.
+  # control-auth and control-idp. The first person to sign in becomes the admin (firstAdmin), unless a group is set up.
   autoClients: true
-  auth: {disabled: false, issuer: "https://thunder.cxt2.xyz", clientId: contextgw-control, existingSecret: contextgw-cp-auth, firstAdmin: true, clientSecret: "", sessionSecret: "", adminGroup: cp-admin, viewerGroup: cp-viewer}
-  idp: {url: "http://thunderid:8090", resource: "https://localhost:8090/mcp", clientId: contextgw-control-users, existingSecret: contextgw-cp-idp, clientSecret: ""}
+  auth: {disabled: false, issuer: "https://thunder.cxt2.xyz", clientId: contextgw-control, existingSecret: control-auth, firstAdmin: true, clientSecret: "", sessionSecret: "", adminGroup: cp-admin, viewerGroup: cp-viewer}
+  idp: {url: "http://thunderid:8090", resource: "https://localhost:8090/mcp", clientId: contextgw-control-users, existingSecret: control-idp, clientSecret: ""}
   stripe: {existingSecret: ""}
   encryption: {existingSecret: ""}
   # Mail goes out over Resend. Make a Secret with RESEND_API_KEY and name it here (the deploy workflow does).
@@ -126,7 +126,7 @@ controlPlane:
 openobserve:
   enabled: true
   image: {repository: openobserve/openobserve, tag: v1.2.0, pullPolicy: IfNotPresent}
-  email: root@contextgw.local     # the root sign-in; its password is made once and kept in the Secret contextgw-openobserve
+  email: admin@cxt2.xyz            # the root sign-in; its password is made once and kept in the Secret openobserve-auth
   persistence: {storageClass: "", size: 20Gi}
   resources:
     requests: {cpu: 100m, memory: 384Mi}
@@ -137,7 +137,7 @@ openobserve:
 # PostgreSQL with pgvector: one database for the gateway and the control plane (the control plane adds its tables), one set for ThunderID
 postgres:
   image: {repository: pgvector/pgvector, tag: pg17, pullPolicy: IfNotPresent}
-  auth: {existingSecret: contextgw-db}
+  auth: {existingSecret: database}
   thunderDatabases: [configdb, runtime_transient, entitydb, runtime_persistent]
   persistence: {storageClass: "", size: 20Gi}
   config: {shared_buffers: 128MB, max_connections: "300"}
@@ -188,7 +188,7 @@ thunderid:
           hostname: postgres
           port: "5432"
           username: thunder
-          passwordRef: {name: contextgw-db, key: thunder-password}
+          passwordRef: {name: database, key: thunder-password}
           sslmode: disable
           name: configdb
       runtime_transient:

@@ -16,7 +16,7 @@ reclaimPolicy: Retain
 {{- end }}
 {{- $volumes := list
   (dict "name" "postgres" "path" "postgres" "size" $s.postgres.size "claim" "data-postgres-0")
-  (dict "name" "gateway" "path" "gateway" "size" $s.gateway.size "claim" "contextgw-data")
+  (dict "name" "gateway" "path" "gateway" "size" $s.gateway.size "claim" "gateway-data")
   (dict "name" "openobserve" "path" "openobserve" "size" $s.openobserve.size "claim" "data-openobserve-0")
   (dict "name" "thunder-certs" "path" "thunder/certs" "size" $s.thunder.size "claim" "thunderid-certs-pvc")
   (dict "name" "thunder-secrets" "path" "thunder/secrets" "size" $s.thunder.size "claim" "thunderid-secrets-pvc") }}
@@ -26,7 +26,7 @@ reclaimPolicy: Retain
 apiVersion: v1
 kind: PersistentVolume
 metadata:
-  name: {{ printf "contextgw-%s-%s" $ns $v.name }}
+  name: {{ printf "%s-%s" $ns $v.name }}
   annotations:
     helm.sh/hook: pre-install
     helm.sh/hook-weight: "-49"
@@ -51,7 +51,7 @@ spec:
 apiVersion: batch/v1
 kind: Job
 metadata:
-  name: contextgw-prepare-storage
+  name: prepare-storage
   annotations:
     helm.sh/hook: pre-install
     helm.sh/hook-weight: "-45"
@@ -104,10 +104,10 @@ spec:
 {{- $gw := $.Values.gateway.persistence }}
 {{- $volumes := list
   (dict "name" "postgres" "size" $.Values.postgres.persistence.size "claim" "data-postgres-0" "uid" 999 "access" "ReadWriteOnce" "on" $r.postgres)
-  (dict "name" "gateway" "size" $gw.size "claim" "contextgw-data" "uid" 10001 "access" $gw.accessMode "on" (and $gw.enabled (not $gw.existingClaim)))
+  (dict "name" "gateway" "size" $gw.size "claim" "gateway-data" "uid" 10001 "access" $gw.accessMode "on" (and $gw.enabled (not $gw.existingClaim)))
   (dict "name" "openobserve" "size" $.Values.openobserve.persistence.size "claim" "data-openobserve-0" "uid" 10001 "access" "ReadWriteOnce" "on" $.Values.openobserve.enabled)
-  (dict "name" "thunderid-certs" "prefix" "thunder/certs" "size" $.Values.thunderid.certs.persistence.size "claim" "thunderid-certs-pvc" "uid" 10001 "access" "ReadWriteOnce" "on" true)
-  (dict "name" "thunderid-secrets" "prefix" "thunder/secrets" "size" $.Values.thunderid.secrets.persistence.size "claim" "thunderid-secrets-pvc" "uid" 10001 "access" "ReadWriteOnce" "on" true) }}
+  (dict "name" "thunder-certs" "prefix" "thunder/certs" "size" $.Values.thunderid.certs.persistence.size "claim" "thunderid-certs-pvc" "uid" 10001 "access" "ReadWriteOnce" "on" true)
+  (dict "name" "thunder-secrets" "prefix" "thunder/secrets" "size" $.Values.thunderid.secrets.persistence.size "claim" "thunderid-secrets-pvc" "uid" 10001 "access" "ReadWriteOnce" "on" true) }}
 {{- range $v := $volumes }}
 {{- if $v.on }}
 ---
@@ -115,7 +115,7 @@ spec:
 apiVersion: v1
 kind: PersistentVolume
 metadata:
-  name: {{ printf "contextgw-%s-r2-%s" $ns $v.name }}
+  name: {{ printf "%s-r2-%s" $ns $v.name }}
   annotations:
     helm.sh/hook: pre-install
     helm.sh/hook-weight: "-49"

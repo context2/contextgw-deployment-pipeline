@@ -1,8 +1,8 @@
-{{- define "contextgw.fullname" -}}
-contextgw
+{{- define "gateway.fullname" -}}
+gateway
 {{- end -}}
 
-{{- define "contextgw.labels" -}}
+{{- define "gateway.labels" -}}
 app.kubernetes.io/name: contextgw
 app.kubernetes.io/instance: {{ .Release.Name }}
 app.kubernetes.io/version: {{ .Chart.AppVersion | quote }}
@@ -10,21 +10,21 @@ app.kubernetes.io/managed-by: {{ .Release.Service }}
 helm.sh/chart: {{ printf "%s-%s" .Chart.Name .Chart.Version }}
 {{- end -}}
 
-{{- define "contextgw.selector" -}}
+{{- define "gateway.selector" -}}
 app.kubernetes.io/name: contextgw
 app.kubernetes.io/instance: {{ .Release.Name }}
 {{- end -}}
 
-{{- define "contextgw.dbSecret" -}}
-{{- default (printf "%s-db" (include "contextgw.fullname" .)) .Values.gateway.database.existingSecret -}}
+{{- define "gateway.dbSecret" -}}
+{{- default ("database") .Values.gateway.database.existingSecret -}}
 {{- end -}}
 
-{{- define "contextgw.controlSecret" -}}
-{{- default (printf "%s-control" (include "contextgw.fullname" .)) .Values.gateway.control.existingSecret -}}
+{{- define "gateway.controlSecret" -}}
+{{- default ("control-secret") .Values.gateway.control.existingSecret -}}
 {{- end -}}
 
 {{/* The gateway's settings as YAML: what the chart sets, then the caller's own */}}
-{{- define "contextgw.values" -}}
+{{- define "gateway.values" -}}
 {{- $set := dict -}}
 {{- if and .Values.gateway.control.enabled .Values.gateway.control.consoleHost -}}
 {{- $_ := set $set "control" (dict "console_host" .Values.gateway.control.consoleHost) -}}

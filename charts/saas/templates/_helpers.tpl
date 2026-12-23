@@ -1,6 +1,7 @@
-{{/* A secret value made once and kept: the one in the cluster if there is one, else random */}}
+{{/* A secret value made once and kept: the one in the cluster if there is one (or in its old-named Secret), else random */}}
 {{- define "saas.keep" -}}
 {{- $existing := (lookup "v1" "Secret" .ns .secret) -}}
+{{- if and (not $existing) .old -}}{{- $existing = (lookup "v1" "Secret" .ns .old) -}}{{- end -}}
 {{- if and $existing (hasKey $existing.data .key) -}}
 {{- index $existing.data .key | b64dec -}}
 {{- else -}}
