@@ -44,11 +44,12 @@ secrets:
   existingControlSecret: ""
 
 # Registers the gateway with the control plane once, after the install. Only for a control plane with sign-in off (testing).
+# The gateway of this release is registered in the control plane when it starts, and connects by itself.
 bootstrap:
-  registerGateway: false
-  gatewayId: eu-1
-  gatewayName: Local
-  region: local
+  registerGateway: true
+  gatewayId: main
+  gatewayName: Context Gateway
+  region: ""
 
 # The gateway
 gateway:

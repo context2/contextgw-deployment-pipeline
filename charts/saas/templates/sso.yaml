@@ -79,6 +79,8 @@ data:
     ouId: 01900000-0000-7000-8000-000000000001
     authFlowId: 01900000-0000-7000-8000-000000000061
     allowedUserTypes: [person]
+    registrationFlowId: 01900000-0000-7000-8000-000000000064
+    isRegistrationFlowEnabled: true   # a person can create an account; the gateway then waits for an admin's approval
     inboundAuthConfig:
       - type: oauth2
         config:

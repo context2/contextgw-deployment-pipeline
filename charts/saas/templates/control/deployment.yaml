@@ -62,6 +62,15 @@ spec:
             {{- end }}
             {{- if .Values.controlPlane.idp.url }}
             - {name: CP_IDP_URL, value: {{ .Values.controlPlane.idp.url | quote }}}
+            {{- if .Values.bootstrap.registerGateway }}
+            # the gateway beside it, registered once at start; the poller connects it
+            - {name: CP_GATEWAY_ID, value: {{ .Values.bootstrap.gatewayId | quote }}}
+            - {name: CP_GATEWAY_NAME, value: {{ .Values.bootstrap.gatewayName | quote }}}
+            - {name: CP_GATEWAY_REGION, value: {{ .Values.bootstrap.region | quote }}}
+            - {name: CP_GATEWAY_URL, value: {{ printf "http://%s:%v" (include "contextgw.fullname" .) .Values.gateway.service.port | quote }}}
+            - name: CP_GATEWAY_SECRET
+              valueFrom: {secretKeyRef: {name: {{ include "contextgw.controlSecret" . }}, key: {{ .Values.gateway.control.secretKey }}}}
+            {{- end }}
             {{- if .Values.controlPlane.idp.resource }}
             - {name: CP_IDP_RESOURCE, value: {{ .Values.controlPlane.idp.resource | quote }}}
             {{- end }}
