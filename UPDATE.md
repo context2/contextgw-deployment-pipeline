@@ -7,7 +7,7 @@ Stripe from a portal in the control plane, invite people into their organization
 
 | | Live today | This update |
 |---|---|---|
-| Chart | `0.3.1` | `0.3.2` (gateway), `0.3.3` (control plane), `0.4.0` (branding), `0.4.1` (our sign-in pages) |
+| Chart | `0.3.1` | `0.4.0` (both images and the sign-in branding), then `0.4.1` (our sign-in pages) |
 | Gateway image | `ghcr.io/context2/cxt2/gateway:0.12.0` | `:0.13.0` (control adapter 3) |
 | Control plane image | `ghcr.io/context2/cxt2/control:0.4.0` | `:0.5.0` |
 
@@ -57,12 +57,47 @@ Stripe from a portal in the control plane, invite people into their organization
 | New ThunderID apps put `email, name, groups` in the ID token. | They add `given_name` and `family_name`. The branding job does the same for the live apps. |
 | The test checked adapter 2. | The test also checks adapter 3, per-organization plans, invites and members through the gateway's API, the portal's roles, Stripe (skipped without a test key) and the calls our sign-in pages make. Each new check skips, with its reason, while the pinned sources predate it. |
 
+### What customers see
+
+| Before | Now |
+|---|---|
+| Pages told customers to "set URL and Model in values.yaml", named modules such as presidio, and showed model names. | Customers see only product names and a short status: Available, Not available yet, Installing, Installed, Not on your plan. Setup words, setting names, module names and model names are gone from the screens and from what the API sends a customer. Self-hosted installs keep the technical text. |
+| An "Ask the model" panel showed a model name, a source count and "Change in Models". | It is gone for customers, and its API refuses them. Models and providers stay in the control plane, for operators only. |
+| The Agents page listed `control:control-plane`, the control plane's own login on the gateway. | Names that start with `control:` are hidden from every customer list, count and usage view. |
+| Explanations were abstract ("Memories belong to one agent acting for one user and are kept until forgotten"). | Every description in the console and the customer portal is rewritten in plain words, 6 to 8 words, one line. A check flags long descriptions and jargon. |
+| Empty states had long sentences. | One pattern: a title of 2 to 3 words, one short sentence, one button. |
+| The organization table had eight columns and three icons. | Name and handle, plan, status and one usage line. A row opens the organization's page, where it is configured, locked or deleted. |
+| Loaders sat in odd places in the control plane. | One loader pattern: centered in the content area, inside the button for saves, a placeholder of the same size for tables, no spinner after an error. |
+| The browser tab read "Context Gateway (.) Control". | It reads "Context Gateway Control". |
+
+### Security fixes
+
+A review of the new portal and billing code found one serious problem and nine smaller ones. All ten are fixed.
+
+| Found | Now |
+|---|---|
+| The first person to sign in could become the operator admin, matched by an email that was never checked as verified, while sign-up was open. | The admin is stored by ThunderID person id, and an email counts only when it is verified. With sign-up open, the first-admin fallback needs `CP_FIRST_ADMIN_EMAIL`. Your existing admin is moved to the person id at the next sign-in, so they are not locked out. |
+| A customer could delete a tenant they did not own. | Only the owner can close a tenant. Anyone else only removes their own data. |
+| Slow Stripe or gateway calls held the control plane's global lock. | Network calls happen outside the lock. |
+| The webhook read a body of any size. | It refuses bodies over 1 MB. |
+| A customer could make the control plane call every gateway on demand. | Lookups are cached, shared between callers and rate limited. |
+| A webhook that failed halfway left half-saved state. | The change is rolled back, the event id is logged and Stripe retries. |
+| Members saw each other's full emails. | Only the owner sees them. |
+| `CP_AUTH=off` ran on any address. | It refuses to start unless the control plane listens on a loopback address. |
+
+The review found no way for a customer to reach another tenant's data, to forge a webhook, or to change a price.
+
+### New setting
+
+| Setting | What |
+|---|---|
+| `CP_FIRST_ADMIN_EMAIL` | The verified email (or person id) that may become the first admin on a fresh install while sign-up is open. The chart passes it to the control plane. People in the `cp-admin` group still become admin through the group. |
+
 ### Order
 
-1. Gateway `0.13.0` first, alone (chart `0.3.2`). The control plane of today ignores what it adds. Check that the existing tenant still signs in and that a new organization is on Free.
-2. Control plane `0.5.0` (chart `0.3.3`), with Stripe in test mode. Check that a customer sees the portal and only their organizations, a test-card Checkout puts an organization on Basic, a downgrade waits for the period end, and the Agents page lists the gateway's agents.
-3. Chart `0.4.0`: the branding job, with `customGate` still off. Nobody's sign-in changes; the pages only look different.
-4. Chart `0.4.1`: `identity.customGate: true`. Try sign-in, sign-up, forgot password, the control plane and ThunderID's admin console.
+1. Release the gateway `0.13.0`, then the control plane `0.5.0`, then chart `0.4.0` with both and the branding job on. The gateway comes first because the control plane's portal and Agents page need what it adds.
+2. Deploy chart `0.4.0` as an upgrade, with `customGate` still off. Nobody's sign-in changes; ThunderID's pages only look different. Check that the existing tenant still signs in and a new organization is on Free, that a customer sees the portal and only their organizations, that a test-card Checkout puts an organization on Basic, that a downgrade waits for the period end, and that the Agents page lists the gateway's agents.
+3. Chart `0.4.1`: `identity.customGate: true`, only after the check above passes. Try sign-in, sign-up, forgot password, the control plane and ThunderID's admin console. Setting it back to `false` rolls it back.
 5. Later: the live Stripe key, `identity.verifyEmail` after a mail test, and the Stripe Dashboard's "cancel after the last retry".
 
 ### To know
