@@ -156,7 +156,7 @@ ThunderID keeps every account and password. What people see when they sign in is
 | `false` (default) | ThunderID's own pages at `thunder.cxt2.xyz/gate`, with our theme, logo and texts |
 | `true` | Our own pages at `console.cxt2.xyz/gate`. The browser talks to ThunderID directly, so a password never passes through the gateway |
 
-After each install and upgrade a short job (`thunderid.branding`) puts the theme, the layout, our sign-in, sign-up and recovery flows,
+With `thunderid.branding.enabled: true`, a short job after each install and upgrade puts the theme, the layout, our sign-in, sign-up and recovery flows,
 the console's origin (CORS) and the mail connection into ThunderID, and points the two console apps at them. It changes no account.
 
 To switch to our pages, set both of these and deploy. ThunderID restarts once; nothing else changes.

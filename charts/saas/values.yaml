@@ -209,10 +209,10 @@ thunderid:
   secrets: {persistence: {storageClass: local-path, size: 16Mi}}
   # The branding job (after each install and upgrade) puts our theme, layout, sign-in, sign-up and recovery flows, the console's
   # CORS origin and the mail connection into ThunderID through its API, and points the two console apps at them. It changes no
-  # account. image is a full reference (repository:tag); empty means the gateway's image, which has what the job needs.
-  # Templates take it from the helper saas.brandingImage, and the pull policy and pull secrets from gateway.image.
+  # account. Off until chart 0.4.0 turns it on; it needs controlPlane.autoClients and controlPlane.idp.url.
+  # image is a full reference (repository:tag) or {repository, tag, pullPolicy}; empty means the gateway's image.
   branding:
-    enabled: true
+    enabled: false
     image: ""
   bootstrap:
     configMap: {name: thunderid-bootstrap-gateway, files: [20-gateway-console.yaml, 30-control-plane.yaml, 31-control-plane-users.yaml, 32-control-plane-users-role.yaml]}
