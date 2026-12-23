@@ -2,7 +2,7 @@
 # Brands ThunderID after each install and upgrade (files/thunder/branding.py): theme, layout, sign-in flows, CORS,
 # the Resend mail sender and the two apps. Rerunning it changes nothing that is already in place.
 # Values read:
-#   thunderid.branding.enabled       bool, default false: runs the job
+#   thunderid.branding.enabled       bool, chart default true: runs the job; never changes the sign-in redirect
 #   thunderid.branding.image         {repository, tag, pullPolicy} or "repo:tag", default gateway.image
 #   identity.customGate              bool, default false: recovery links land on https://<domains.console>/gate/recovery
 #   identity.termsUrl                default https://cxt2.xyz/terms
@@ -15,7 +15,7 @@
 #   controlPlane.mail.{existingSecret,host,port,security,from} secret key RESEND_API_KEY (optional)
 {{- $branding := .Values.thunderid.branding | default dict }}
 {{- $identity := .Values.identity | default dict }}
-{{- if and $branding.enabled .Values.controlPlane.enabled .Values.controlPlane.autoClients }}
+{{- if and ($branding.enabled | default false) .Values.controlPlane.enabled .Values.controlPlane.autoClients }}
 {{- $image := $branding.image | default .Values.gateway.image }}
 {{- $ref := "" }}{{- $pull := "IfNotPresent" }}
 {{- if kindIs "string" $image }}{{- $ref = $image }}
@@ -76,7 +76,7 @@ spec:
           env:
             - {name: BRANDING_DIR, value: /branding}
             - {name: PYTHONDONTWRITEBYTECODE, value: "1"}
-            - {name: THUNDER_URL, value: {{ .Values.controlPlane.idp.url | quote }}}
+            - {name: THUNDER_URL, value: {{ .Values.controlPlane.idp.url | default "http://thunderid:8090" | quote }}}
             - {name: IDP_RESOURCE, value: {{ .Values.controlPlane.idp.resource | default "" | quote }}}
             - {name: IDP_CLIENT_ID, value: {{ .Values.controlPlane.idp.clientId | quote }}}
             - name: IDP_CLIENT_SECRET

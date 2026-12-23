@@ -238,7 +238,7 @@ def prepare(env: dict) -> dict:
 
 def main(env=None) -> int:
     env = prepare(os.environ if env is None else env)
-    thunder = Thunder(env.get("THUNDER_URL", "http://thunderid:8090"), env.get("IDP_CLIENT_ID", ""),
+    thunder = Thunder(env.get("THUNDER_URL") or "http://thunderid:8090", env.get("IDP_CLIENT_ID", ""),
                       env.get("IDP_CLIENT_SECRET", ""), env.get("IDP_RESOURCE", ""))
     try:
         run(thunder, env)
