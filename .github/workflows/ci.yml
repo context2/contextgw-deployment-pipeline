@@ -24,9 +24,10 @@ jobs:
           helm lint charts/saas -f ci/values-e2e.yaml
           helm lint charts/saas -f ci/values-k3s.yaml
           helm lint charts/saas -f ci/values-k3s.yaml -f ci/values-r2.yaml
+          helm lint charts/saas -f ci/values-k3s.yaml -f ci/values-r2-sync.yaml
       - name: Rendered manifests are valid Kubernetes
         run: |
-          for values in "--set controlPlane.auth.disabled=true" "--set controlPlane.enabled=false" "-f ci/values-e2e.yaml" "-f ci/values-k3s.yaml" "-f ci/values-r2.yaml"; do
+          for values in "--set controlPlane.auth.disabled=true" "--set controlPlane.enabled=false" "-f ci/values-e2e.yaml" "-f ci/values-k3s.yaml" "-f ci/values-r2.yaml" "-f ci/values-r2-sync.yaml"; do
             helm template contextgw charts/saas -n saas $values \
               | kubeconform -strict -ignore-missing-schemas -summary -kubernetes-version 1.31.0
           done
@@ -40,7 +41,16 @@ jobs:
           ! echo "$out" | grep -E '^kind: (PersistentVolume|StorageClass)$'   # local-path makes the volumes
           kube=$(helm template contextgw charts/saas -n saas -f ci/values-e2e.yaml)
           ! echo "$kube" | grep -E '^kind: (Ingress|HTTPRoute|Gateway)$'
-      - name: In R2 mode every claim has a volume on its own prefix in the bucket
+      - name: In R2 sync mode the data stays on local-path and a CronJob copies it to the bucket
+        run: |
+          out=$(helm template contextgw charts/saas -n saas -f ci/values-r2-sync.yaml)
+          ! echo "$out" | grep -E '^kind: (PersistentVolume|StorageClass)$|ru.yandex.s3.csi|r2-static'
+          echo "$out" | grep -q '^kind: CronJob$'
+          for n in r2-sync r2-restore r2-restore-thunder r2-scripts; do echo "$out" | grep -q "^  name: $n$"; done
+          echo "$out" | grep -q 'image: "rclone/rclone:[0-9]'
+          ! echo "$out" | grep -E 'image: .*:latest'
+          ! helm template contextgw charts/saas -n saas -f ci/values-k3s.yaml | grep -E 'r2-sync|rclone'
+      - name: In R2 mount mode every claim has a volume on its own prefix in the bucket
         run: |
           out=$(helm template contextgw charts/saas -n saas -f ci/values-r2.yaml)
           for p in postgres gateway openobserve thunder/certs thunder/secrets; do echo "$out" | grep -q "volumeHandle: contextgw/$p$"; done

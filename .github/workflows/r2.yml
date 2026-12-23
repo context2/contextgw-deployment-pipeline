@@ -1,5 +1,5 @@
 name: r2
-# R2 mode on a fresh K3s cluster: every volume is a prefix in one bucket, mounted with GeeseFS by the S3 CSI driver.
+# R2 mount mode on a fresh K3s cluster: every volume is a prefix in one bucket, mounted with GeeseFS by the S3 CSI driver.
 # MinIO, built from its last source release, stands in for R2 on this VM; the driver, the mounts and PostgreSQL are the real ones.
 on:
   pull_request:
@@ -11,6 +11,7 @@ concurrency:
   group: r2-${{ github.ref }}
   cancel-in-progress: true
 env:
+  R2_MODE: mount
   MINIO_VERSION: RELEASE.2025-10-15T17-29-55Z
   R2_ACCESS_KEY_ID: ci-r2-access
   R2_SECRET_ACCESS_KEY: ci-r2-secret-key
@@ -83,10 +84,10 @@ jobs:
           kubectl -n saas apply -f ci/mailpit.yaml
           kubectl -n saas create secret generic ci-mail --from-literal=CP_SMTP_USER=ci --from-literal=CP_SMTP_PASSWORD=ci
           kubectl -n saas rollout status deploy/mailpit --timeout=180s
-      - name: Install the chart in R2 mode
+      - name: Install the chart in R2 mount mode
         run: |
           scripts/deploy-secrets.sh saas "$RUNNER_TEMP/secrets-values.yaml"
-          grep -q 'r2: {enabled: true' "$RUNNER_TEMP/secrets-values.yaml"
+          grep -q 'r2: {enabled: true, mode: mount' "$RUNNER_TEMP/secrets-values.yaml"
           helm dependency build charts/saas
           start=$(date +%s)
           helm upgrade --install contextgw charts/saas -n saas -f ci/values-k3s.yaml -f "$RUNNER_TEMP/secrets-values.yaml" --wait --timeout 30m

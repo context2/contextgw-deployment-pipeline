@@ -1,0 +1,142 @@
+name: r2-sync
+# R2 sync mode on a fresh K3s cluster: the data stays on local-path and the CronJob r2-sync copies it to the bucket. The test backs up,
+# deletes the release, the namespace and every volume (a new server, the bucket kept), installs again and checks that all of it came back.
+# MinIO, built from its last source release, stands in for R2 on this VM.
+on:
+  pull_request:
+    paths: ["charts/**", "scripts/**", "ci/**", ".github/workflows/r2-sync.yml", "versions.env"]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: r2-sync-${{ github.ref }}
+  cancel-in-progress: true
+env:
+  MINIO_VERSION: RELEASE.2025-10-15T17-29-55Z
+  R2_ACCESS_KEY_ID: ci-r2-access
+  R2_SECRET_ACCESS_KEY: ci-r2-secret-key
+  R2_ACCOUNT_ID: ci
+  R2_BUCKET: contextgw
+  R2_REGION: us-east-1
+  AWS_ACCESS_KEY_ID: ci-r2-access
+  AWS_SECRET_ACCESS_KEY: ci-r2-secret-key
+  AWS_DEFAULT_REGION: us-east-1
+jobs:
+  r2-sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v7
+      - id: refs
+        run: . versions.env && echo "gateway=$GATEWAY_REF" >> "$GITHUB_OUTPUT" && echo "cp=$CP_REF" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v7
+        with: {repository: context2/contextgw, ref: "${{ steps.refs.outputs.gateway }}", path: src/contextgw}
+      - uses: actions/checkout@v7
+        with: {repository: context2/contextgw-cp, ref: "${{ steps.refs.outputs.cp }}", path: src/contextgw-cp}
+      - uses: docker/setup-buildx-action@v4
+      - name: Build the gateway image
+        uses: docker/build-push-action@v7
+        with:
+          context: src/contextgw
+          load: true
+          tags: contextgw:e2e
+          cache-from: type=gha,scope=gateway
+          cache-to: type=gha,mode=max,scope=gateway
+      - name: Build the control plane image
+        uses: docker/build-push-action@v7
+        with:
+          context: src/contextgw-cp
+          load: true
+          tags: contextgw-cp:e2e
+          cache-from: type=gha,scope=cp
+          cache-to: type=gha,mode=max,scope=cp
+      - uses: azure/setup-helm@v5
+        with: {version: v3.17.1}
+      - id: minio-cache
+        uses: actions/cache@v6
+        with: {path: "${{ runner.temp }}/bin/minio", key: "minio-${{ env.MINIO_VERSION }}"}
+      - if: steps.minio-cache.outputs.cache-hit != 'true'
+        uses: actions/setup-go@v7
+        with: {go-version: "1.24", cache: false}
+      - name: Build MinIO (its images are no longer published)
+        if: steps.minio-cache.outputs.cache-hit != 'true'
+        run: GOBIN="$RUNNER_TEMP/bin" go install "github.com/minio/minio@$MINIO_VERSION"
+      - name: MinIO with the bucket, on the VM's address so the pods reach it
+        run: |
+          ip=$(ip -4 route get 1.1.1.1 | awk '{for (i = 1; i < NF; i++) if ($i == "src") print $(i + 1)}')
+          echo "S3_ENDPOINT=http://$ip:9000" >> "$GITHUB_ENV"
+          echo "R2_ENDPOINT=http://$ip:9000" >> "$GITHUB_ENV"
+          mkdir -p "$RUNNER_TEMP/minio"
+          MINIO_ROOT_USER=$R2_ACCESS_KEY_ID MINIO_ROOT_PASSWORD=$R2_SECRET_ACCESS_KEY nohup "$RUNNER_TEMP/bin/minio" server "$RUNNER_TEMP/minio" --address :9000 > "$RUNNER_TEMP/minio.log" 2>&1 &
+          for _ in $(seq 1 30); do curl -fs "http://$ip:9000/minio/health/live" && break; sleep 1; done
+          aws --endpoint-url "http://$ip:9000" s3 mb "s3://$R2_BUCKET"
+      - name: K3s, with nothing else
+        run: |
+          curl -sfL https://get.k3s.io | INSTALL_K3S_EXEC="--write-kubeconfig-mode 644 --disable traefik --disable local-storage --disable metrics-server" sh -
+          echo "KUBECONFIG=/etc/rancher/k3s/k3s.yaml" >> "$GITHUB_ENV"
+      - name: Import the images
+        run: docker save contextgw:e2e contextgw-cp:e2e | sudo k3s ctr images import -
+      - name: Make the cluster ready (sync mode installs no CSI driver)
+        env: {ISSUER_KIND: selfsigned}
+        run: |
+          scripts/bootstrap-cluster.sh
+          ! helm -n kube-system status csi-s3
+      - name: The first server
+        run: |
+          echo "STATE=$RUNNER_TEMP/r2-sync-state" >> "$GITHUB_ENV"
+          kubectl -n saas apply -f ci/mailpit.yaml
+          kubectl -n saas create secret generic ci-mail --from-literal=CP_SMTP_USER=ci --from-literal=CP_SMTP_PASSWORD=ci
+          kubectl -n saas rollout status deploy/mailpit --timeout=180s
+          scripts/deploy-secrets.sh saas "$RUNNER_TEMP/secrets-values.yaml"
+          grep -q 'r2: {enabled: true, mode: sync' "$RUNNER_TEMP/secrets-values.yaml"
+          kubectl -n saas get secret r2-credentials
+          helm dependency build charts/saas
+          start=$(date +%s)
+          helm upgrade --install contextgw charts/saas -n saas -f ci/values-k3s.yaml -f "$RUNNER_TEMP/secrets-values.yaml" --wait --timeout 30m
+          echo "first install, nothing in the bucket: $(( $(date +%s) - start ))s" | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Back up to the bucket
+        run: scripts/r2-sync-check.sh saas backup "$STATE" | tee -a "$RUNNER_TEMP/check.txt"; exit "${PIPESTATUS[0]}"
+      - name: Delete the release, the namespace and every volume; the bucket stays
+        run: |
+          helm uninstall contextgw -n saas --wait --timeout 10m
+          kubectl delete namespace saas --wait --timeout 10m
+          for _ in $(seq 1 60); do [ -z "$(kubectl get pv -o name)" ] && break; sleep 3; done
+          kubectl get pv
+          [ -z "$(kubectl get pv -o name)" ]
+          [ -z "$(sudo ls -A /opt/local-path-provisioner 2>/dev/null)" ]
+          echo "deleted: no namespace, no claims, no volumes" | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: A new server from the bucket
+        run: |
+          kubectl create namespace saas
+          kubectl -n saas apply -f ci/mailpit.yaml
+          kubectl -n saas create secret generic ci-mail --from-literal=CP_SMTP_USER=ci --from-literal=CP_SMTP_PASSWORD=ci
+          kubectl -n saas rollout status deploy/mailpit --timeout=180s
+          scripts/deploy-secrets.sh saas "$RUNNER_TEMP/secrets-values.yaml"
+          start=$(date +%s)
+          helm upgrade --install contextgw charts/saas -n saas -f ci/values-k3s.yaml -f "$RUNNER_TEMP/secrets-values.yaml" --wait --timeout 30m
+          echo "install that restored from the bucket: $(( $(date +%s) - start ))s" | tee -a "$GITHUB_STEP_SUMMARY"
+          for j in r2-restore r2-restore-thunder; do kubectl -n saas logs "job/$j" --all-containers --prefix; done | tee -a "$RUNNER_TEMP/check.txt"
+          kubectl -n saas logs deploy/contextgw -c r2-restore --prefix | tee -a "$RUNNER_TEMP/check.txt"
+      - name: Check that it all came back
+        run: scripts/r2-sync-check.sh saas restored "$STATE" | tee -a "$RUNNER_TEMP/check.txt"; exit "${PIPESTATUS[0]}"
+      - name: Reinstall onto the volumes, which still have data
+        run: |
+          helm uninstall contextgw -n saas --wait --timeout 10m
+          kubectl -n saas wait --for=delete pod -l app.kubernetes.io/instance=contextgw --timeout=300s || true
+          kubectl -n saas get pvc
+          helm upgrade --install contextgw charts/saas -n saas -f ci/values-k3s.yaml -f "$RUNNER_TEMP/secrets-values.yaml" --wait --timeout 30m
+          for j in r2-restore r2-restore-thunder; do kubectl -n saas logs "job/$j" --all-containers --prefix; done | tee -a "$RUNNER_TEMP/check.txt"
+          kubectl -n saas logs deploy/contextgw -c r2-restore --prefix | tee -a "$RUNNER_TEMP/check.txt"
+      - name: Check that the newer data was kept
+        run: scripts/r2-sync-check.sh saas kept "$STATE" | tee -a "$RUNNER_TEMP/check.txt"; exit "${PIPESTATUS[0]}"
+      - name: The checks in the summary
+        if: always()
+        run: '[ ! -f "$RUNNER_TEMP/check.txt" ] || { echo "\`\`\`"; cat "$RUNNER_TEMP/check.txt"; echo "\`\`\`"; } >> "$GITHUB_STEP_SUMMARY"'
+      - name: What the cluster looks like when something failed
+        if: failure()
+        run: |
+          kubectl get nodes,pods,svc,pvc,pv,jobs,cronjobs -A -o wide || true
+          kubectl -n saas get events --sort-by=.lastTimestamp | tail -80 || true
+          for p in $(kubectl -n saas get pods -o name); do echo "=== $p"; kubectl -n saas logs "$p" --all-containers --tail=80 || true; done
+          aws --endpoint-url "$S3_ENDPOINT" s3 ls "s3://$R2_BUCKET/" --recursive | head -80 || true
+          tail -50 "$RUNNER_TEMP/minio.log" || true
