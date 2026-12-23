@@ -364,8 +364,9 @@ fi
 ex=$(echo "$loc" | grep -o 'executionId=[^&]*' | cut -d= -f2)
 auth_id=$(echo "$loc" | grep -o 'authId=[^&]*' | cut -d= -f2)
 call POST "http://127.0.0.1:$TH/flow/execute" -H 'content-type: application/json' -d "{\"executionId\":\"$ex\"}" >/dev/null
-check "the first view offers sign-in and sign-up (action_001, action_signup)" "grep -q action_001 $body && grep -q action_signup $body"
+check "the first view offers sign-up (action_signup)" "grep -q action_signup $body"
 if [ "$BRANDED" -gt 0 ]; then
+  check "our sign-in flow keeps the stock action ids (action_001, action_forgot_password)" "grep -q action_001 $body && grep -q action_forgot_password $body"
   tok=$(json .challengeToken)
   call POST "http://127.0.0.1:$TH/flow/execute" -H 'content-type: application/json' -d "{\"executionId\":\"$ex\",\"challengeToken\":\"$tok\",\"action\":\"action_signup\"}" >/dev/null
   NEW_EMAIL="signup.$(date +%s)@example.com" NEW_PW="E2e-$(openssl rand -hex 8)!"
