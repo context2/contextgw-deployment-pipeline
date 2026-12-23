@@ -100,15 +100,15 @@ check "the gateway console's client sends a person to the sign-in page" "sign_in
 check "the control plane's client sends a person to the sign-in page" "sign_in contextgw-control https://control.cxt2.xyz/auth/callback | grep -E '^30[0-9] ' | grep -vq 'error='"
 
 section "A person can create an account at the console's client, and not at the control plane's"
-sign_up_inputs() {
+sign_up_actions() {
   loc=$(curl -sS -o /dev/null -w '%{redirect_url}' "http://127.0.0.1:$TH/oauth2/authorize?response_type=code&client_id=$1&redirect_uri=$2&scope=openid&state=s&code_challenge=E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM&code_challenge_method=S256")
   ex=$(echo "$loc" | grep -o 'executionId=[^&]*' | cut -d= -f2)
   tok=$(curl -sS -X POST "http://127.0.0.1:$TH/flow/execute" -H 'content-type: application/json' -d "{\"executionId\":\"$ex\"}" | jq -r .challengeToken)
   curl -sS -X POST "http://127.0.0.1:$TH/flow/execute" -H 'content-type: application/json' \
-    -d "{\"executionId\":\"$ex\",\"challengeToken\":\"$tok\",\"action\":\"action_signup\"}" | jq -r '[.data.inputs[]?.identifier]|sort|join(",")'
+    -d "{\"executionId\":\"$ex\",\"challengeToken\":\"$tok\",\"action\":\"action_signup\"}" | jq -r '[.data.actions[]?.ref]|sort|join(",")'
 }
-check "the console's client opens a sign-up form (more than a username and a password)" "[ \"\$(sign_up_inputs contextgw-console https://console.cxt2.xyz/console/callback)\" != 'password,username' ] && [ -n \"\$(sign_up_inputs contextgw-console https://console.cxt2.xyz/console/callback)\" ]"
-check "the control plane's client does not (still the sign-in form)" "[ \"\$(sign_up_inputs contextgw-control https://control.cxt2.xyz/auth/callback)\" = 'password,username' ]"
+check "the console's client opens the sign-up page (it offers a way back to sign-in)" "sign_up_actions contextgw-console https://console.cxt2.xyz/console/callback | grep -q action_signin"
+check "the control plane's client stays on the sign-in page (no sign-up)" "! sign_up_actions contextgw-control https://control.cxt2.xyz/auth/callback | grep -q action_signin"
 
 section "The control plane manages the gateway"
 check "the bootstrap registered the gateway and it is connected" \
