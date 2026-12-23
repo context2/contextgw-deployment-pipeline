@@ -1,0 +1,116 @@
+# Copyright 2026 CXT2. SPDX-License-Identifier: LicenseRef-CXT2-Proprietary
+# Brands ThunderID after each install and upgrade (files/thunder/branding.py): theme, layout, sign-in flows, CORS,
+# the Resend mail sender and the two apps. Rerunning it changes nothing that is already in place.
+# Values read:
+#   thunderid.branding.enabled       bool, default false: runs the job
+#   thunderid.branding.image         {repository, tag, pullPolicy} or "repo:tag", default gateway.image
+#   identity.customGate              bool, default false: recovery links land on https://<domains.console>/gate/recovery
+#   identity.termsUrl                default https://cxt2.xyz/terms
+#   identity.privacyUrl              default https://cxt2.xyz/privacy
+#   domains.console, domains.control
+#   controlPlane.enabled, controlPlane.autoClients (both needed: the job uses the control-idp client)
+#   controlPlane.idp.{url,resource,clientId,existingSecret}   secret key CP_IDP_CLIENT_SECRET
+#   controlPlane.auth.{clientId,existingSecret}               secret key CP_OIDC_CLIENT_SECRET (optional)
+#   gateway.sso.clientId, secret gateway-sso                  secret key SSO_CLIENT_SECRET (optional)
+#   controlPlane.mail.{existingSecret,host,port,security,from} secret key RESEND_API_KEY (optional)
+{{- $branding := .Values.thunderid.branding | default dict }}
+{{- $identity := .Values.identity | default dict }}
+{{- if and $branding.enabled .Values.controlPlane.enabled .Values.controlPlane.autoClients }}
+{{- $image := $branding.image | default .Values.gateway.image }}
+{{- $ref := "" }}{{- $pull := "IfNotPresent" }}
+{{- if kindIs "string" $image }}{{- $ref = $image }}
+{{- else }}
+{{- $ref = printf "%s:%s" $image.repository (toString $image.tag) }}
+{{- $pull = $image.pullPolicy | default "IfNotPresent" }}
+{{- end }}
+{{- $mail := .Values.controlPlane.mail | default dict }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: thunderid-branding
+  labels: {app.kubernetes.io/part-of: contextgw, app.kubernetes.io/component: thunderid-branding}
+  annotations:
+    helm.sh/hook: post-install,post-upgrade
+    helm.sh/hook-weight: "0"
+    helm.sh/hook-delete-policy: before-hook-creation
+data:
+  branding.py: |
+{{ .Files.Get "files/thunder/branding.py" | indent 4 }}
+  {{- range $name, $_ := .Files.Glob "files/thunder/branding/*.json" }}
+  {{ base $name }}: |
+{{ $.Files.Get $name | indent 4 }}
+  {{- end }}
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: thunderid-branding
+  labels: {app.kubernetes.io/part-of: contextgw, app.kubernetes.io/component: thunderid-branding}
+  annotations:
+    helm.sh/hook: post-install,post-upgrade
+    helm.sh/hook-weight: "10"
+    helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded
+spec:
+  backoffLimit: 3
+  activeDeadlineSeconds: 1200
+  ttlSecondsAfterFinished: 600
+  template:
+    metadata:
+      labels: {app.kubernetes.io/part-of: contextgw, app.kubernetes.io/component: thunderid-branding}
+    spec:
+      restartPolicy: OnFailure
+      automountServiceAccountToken: false
+      {{- with .Values.gateway.imagePullSecrets }}
+      imagePullSecrets: {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: branding
+          image: {{ $ref | quote }}
+          imagePullPolicy: {{ $pull }}
+          command: [python, /branding/branding.py]
+          env:
+            - {name: BRANDING_DIR, value: /branding}
+            - {name: PYTHONDONTWRITEBYTECODE, value: "1"}
+            - {name: THUNDER_URL, value: {{ .Values.controlPlane.idp.url | quote }}}
+            - {name: IDP_RESOURCE, value: {{ .Values.controlPlane.idp.resource | default "" | quote }}}
+            - {name: IDP_CLIENT_ID, value: {{ .Values.controlPlane.idp.clientId | quote }}}
+            - name: IDP_CLIENT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.controlPlane.idp.existingSecret | default "control-idp" }}
+                  key: CP_IDP_CLIENT_SECRET
+            - {name: CONSOLE_HOST, value: {{ .Values.domains.console | quote }}}
+            - {name: CONTROL_HOST, value: {{ .Values.domains.control | quote }}}
+            - {name: CUSTOM_GATE, value: {{ (dig "customGate" false $identity) | toString | quote }}}
+            - {name: TERMS_URL, value: {{ (dig "termsUrl" "https://cxt2.xyz/terms" $identity) | quote }}}
+            - {name: PRIVACY_URL, value: {{ (dig "privacyUrl" "https://cxt2.xyz/privacy" $identity) | quote }}}
+            - {name: CONSOLE_CLIENT_ID, value: {{ .Values.gateway.sso.clientId | quote }}}
+            - name: CONSOLE_CLIENT_SECRET
+              valueFrom: {secretKeyRef: {name: gateway-sso, key: SSO_CLIENT_SECRET, optional: true}}
+            - {name: CONTROL_CLIENT_ID, value: {{ .Values.controlPlane.auth.clientId | quote }}}
+            - name: CONTROL_CLIENT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.controlPlane.auth.existingSecret | default "control-auth" }}
+                  key: CP_OIDC_CLIENT_SECRET
+                  optional: true
+            - {name: SMTP_HOST, value: {{ $mail.host | default "smtp.resend.com" | quote }}}
+            - {name: SMTP_PORT, value: {{ $mail.port | default 587 | toString | quote }}}
+            - {name: SMTP_SECURITY, value: {{ $mail.security | default "starttls" | quote }}}
+            - {name: MAIL_FROM, value: {{ $mail.from | default "" | quote }}}
+            {{- if $mail.existingSecret }}
+            - name: RESEND_API_KEY
+              valueFrom: {secretKeyRef: {name: {{ $mail.existingSecret }}, key: RESEND_API_KEY, optional: true}}
+            {{- end }}
+          securityContext: {allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: {drop: [ALL]}}
+          resources: {requests: {cpu: 10m, memory: 32Mi}, limits: {memory: 128Mi}}
+          volumeMounts: [{name: branding, mountPath: /branding, readOnly: true}]
+      volumes:
+        - name: branding
+          configMap: {name: thunderid-branding}
+{{- end }}
