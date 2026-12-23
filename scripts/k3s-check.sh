@@ -38,7 +38,7 @@ check "console.cxt2.xyz reaches the gateway" "wait_for gw 120 'ok200 console.cxt
 check "control.cxt2.xyz reaches the control plane" "wait_for cp 120 'ok200 control.cxt2.xyz /healthz'"
 check "thunder.cxt2.xyz reaches ThunderID" "wait_for th 120 'ok200 thunder.cxt2.xyz /health/readiness'"
 check "obs.cxt2.xyz reaches OpenObserve" "wait_for obs 120 'ok200 obs.cxt2.xyz /healthz'"
-check "the control plane has the gateway registered and connected" "curl -ksS --resolve control.cxt2.xyz:443:127.0.0.1 https://control.cxt2.xyz/api/overview | jq -e '.gateways[0].connected==true'"
+check "the control plane has the gateway registered and connected" "wait_for gwc 120 \"curl -ksS --resolve control.cxt2.xyz:443:127.0.0.1 https://control.cxt2.xyz/api/overview | jq -e '.gateways[0].connected==true'\""
 check "the served certificate is the one cert-manager made, not Traefik's default" "echo | openssl s_client -connect 127.0.0.1:443 -servername console.cxt2.xyz 2>/dev/null | openssl x509 -noout -ext subjectAltName | grep -q console.cxt2.xyz"
 
 printf '\n%s passed, %s failed\n' "$pass" "$fail"
