@@ -4,7 +4,7 @@ This update turns the deployment into a self-service SaaS. Everyone who register
 
 | | Live today | This update |
 |---|---|---|
-| Chart | `0.2.11` | `0.3.0` |
+| Chart | `0.2.11` | `0.3.1` |
 | Gateway image | `ghcr.io/context2/cxt2/gateway:0.11.1` | `:0.12.0` |
 | Control plane image | `ghcr.io/context2/cxt2/control:0.3.1` | `:0.4.0` |
 
@@ -54,7 +54,7 @@ Turn it off with `gateway.tenants.enabled: false` in the chart. A plain gateway 
 
 ## What happens next
 
-1. The releases finish: gateway `v0.12.0`, control plane `v0.4.0` and chart `v0.3.0`. The chart's test builds both from source and runs the new checks.
+1. The releases finish: gateway `v0.12.0`, control plane `v0.4.0` and chart `v0.3.1`. The chart's test builds both from source and runs the new checks.
 2. The chart is deployed to your cluster as an **upgrade** of the live install. No volume or object name changes, so it doesn't repeat the StatefulSet failure from `0.2.9`.
 3. Everything is then tested against your live server: a new sign-in becomes a tenant without approval, the control plane adopts it, a plugin installs in the background, the Agents page lists ThunderID's agents.
 
