@@ -66,5 +66,23 @@ jobs:
           done
           off=$(helm template contextgw charts/saas -n saas --set gateway.tenants.enabled=false -s templates/gateway/configmap.yaml | yq '.data.GATEWAY_VALUES')
           echo "$off" | yq -e '.identity.sso.tenants.enabled == false'
+      - name: Our sign-in pages need ThunderID's gate_client on the console host, and the reverse
+        run: |
+          base="helm template contextgw charts/saas -n saas --set controlPlane.auth.disabled=true"
+          if $base --set identity.customGate=true >/dev/null 2>&1; then echo 'customGate was accepted without gate_client'; exit 1; fi
+          if $base --set thunderid.configuration.gateClient.hostname=console.cxt2.xyz >/dev/null 2>&1; then echo 'gate_client was accepted without customGate'; exit 1; fi
+          out=$($base --set identity.customGate=true --set thunderid.configuration.gateClient.hostname=console.cxt2.xyz \
+            --set thunderid.configuration.gateClient.scheme=https --set thunderid.configuration.gateClient.port=443)
+          grep -q 'hostname: \\"console.cxt2.xyz\\"' <<<"$out"
+          grep -q 'path: /flow/execute' <<<"$($base --set identity.sameOriginFlow=true -s templates/ingress.yaml)"
+          if grep -q '/flow/execute' <<<"$($base -s templates/ingress.yaml)"; then echo 'flow paths without sameOriginFlow'; exit 1; fi
+      - name: The control plane gets Stripe's optional webhook secret and the portal switch, with no new required secret
+        run: |
+          base="helm template contextgw charts/saas -n saas -f ci/values-e2e.yaml -s templates/control/deployment.yaml"
+          out=$($base --set controlPlane.stripe.existingSecret=control-stripe)
+          grep -A1 'name: CP_STRIPE_WEBHOOK_SECRET' <<<"$out" | grep -q 'optional: true'
+          plain=$($base)
+          if grep -q CP_STRIPE <<<"$plain"; then echo 'Stripe env without a Secret'; exit 1; fi
+          grep -q 'CP_PORTAL, value: "off"' <<<"$($base --set controlPlane.portal=false)"
       - name: Shell scripts
         run: shellcheck -S warning scripts/*.sh
