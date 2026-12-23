@@ -2,7 +2,7 @@
 # Brands ThunderID after each install and upgrade (files/thunder/branding.py): theme, layout, sign-in flows, CORS,
 # the Resend mail sender and the two apps. Rerunning it changes nothing that is already in place.
 # Values read:
-#   thunderid.branding.enabled       bool, chart default true: runs the job; never changes the sign-in redirect
+#   thunderid.branding.enabled       bool, default false until chart 0.4.0: runs the job; never moves the sign-in
 #   thunderid.branding.image         {repository, tag, pullPolicy} or "repo:tag", default gateway.image
 #   identity.customGate              bool, default false: recovery links land on https://<domains.console>/gate/recovery
 #   identity.termsUrl                default https://cxt2.xyz/terms
