@@ -199,5 +199,6 @@ Run a backup now: `kubectl -n saas create job --from=cronjob/r2-sync r2-sync-now
 ## Not covered yet
 
 - R2 sync and restore are tested against MinIO, not real R2. Watch the first `r2-sync` run on a real deploy.
+- A restore needs a backup of a release installed with chart 0.3.0 or later. Older installs made ThunderID's clients without fixed ids, and ThunderID's setup cannot update them in a restored database.
 - A full browser sign-in through the ThunderID clients has not been run. The clients are made on the first install only; change them later in ThunderID.
 - One node is one point of failure. R2 keeps a copy; a managed PostgreSQL loses nothing.

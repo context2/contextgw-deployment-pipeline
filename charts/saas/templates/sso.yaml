@@ -61,6 +61,7 @@ stringData:
 ---
 # ThunderID reads these when it is first set up, and makes the clients from them: the gateway console's sign-in, and the control
 # plane's sign-in and its client for the Users page. Each secret is generated here and kept on upgrade.
+# Each has a fixed id, so setup on a restored database updates the client (with this install's secret) instead of adding a second one.
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -74,6 +75,7 @@ data:
   {{- if $gwOn }}
   20-gateway-console.yaml: |
     resource_type: application
+    id: 01900000-0000-7000-8000-0000000000c1
     name: Context Gateway console
     type: fullstack
     inboundAuthConfig:
@@ -99,6 +101,7 @@ data:
   {{- if $cpOn }}
   30-control-plane.yaml: |
     resource_type: application
+    id: 01900000-0000-7000-8000-0000000000c2
     name: Context Gateway control plane
     type: fullstack
     inboundAuthConfig:

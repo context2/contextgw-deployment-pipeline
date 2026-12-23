@@ -112,6 +112,8 @@ jobs:
           kubectl -n saas create secret generic ci-mail --from-literal=CP_SMTP_USER=ci --from-literal=CP_SMTP_PASSWORD=ci
           kubectl -n saas rollout status deploy/mailpit --timeout=180s
           scripts/deploy-secrets.sh saas "$RUNNER_TEMP/secrets-values.yaml"
+          # ThunderID's setup pods are deleted when it fails: follow its log while it runs
+          ( until kubectl -n saas logs -f job/thunderid-setup --all-containers 2>/dev/null; do sleep 2; done ) > "$RUNNER_TEMP/thunderid-setup.log" 2>&1 &
           start=$(date +%s)
           helm upgrade --install contextgw charts/saas -n saas -f ci/values-k3s.yaml -f "$RUNNER_TEMP/secrets-values.yaml" --wait --timeout 30m
           echo "install that restored from the bucket: $(( $(date +%s) - start ))s" | tee -a "$GITHUB_STEP_SUMMARY"
@@ -140,3 +142,4 @@ jobs:
           for p in $(kubectl -n saas get pods -o name); do echo "=== $p"; kubectl -n saas logs "$p" --all-containers --tail=80 || true; done
           aws --endpoint-url "$S3_ENDPOINT" s3 ls "s3://$R2_BUCKET/" --recursive | head -80 || true
           tail -50 "$RUNNER_TEMP/minio.log" || true
+          tail -80 "$RUNNER_TEMP/thunderid-setup.log" || true
