@@ -1,8 +1,8 @@
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: {{ include "contextgw.fullname" . }}
-  labels: {{- include "contextgw.labels" . | nindent 4 }}
+  name: {{ include "gateway.fullname" . }}
+  labels: {{- include "gateway.labels" . | nindent 4 }}
 spec:
   {{- if not .Values.gateway.autoscaling.enabled }}
   replicas: {{ .Values.gateway.replicaCount }}
@@ -11,15 +11,15 @@ spec:
     type: RollingUpdate
     rollingUpdate: {maxSurge: 1, maxUnavailable: 0}
   selector:
-    matchLabels: {{- include "contextgw.selector" . | nindent 6 }}
+    matchLabels: {{- include "gateway.selector" . | nindent 6 }}
   template:
     metadata:
-      labels: {{- include "contextgw.labels" . | nindent 8 }}
+      labels: {{- include "gateway.labels" . | nindent 8 }}
       annotations:
-        checksum/values: {{ include "contextgw.values" . | sha256sum }}
+        checksum/values: {{ include "gateway.values" . | sha256sum }}
         {{- with .Values.gateway.podAnnotations }}{{ toYaml . | nindent 8 }}{{- end }}
     spec:
-      serviceAccountName: {{ include "contextgw.fullname" . }}
+      serviceAccountName: {{ include "gateway.fullname" . }}
       automountServiceAccountToken: false
       enableServiceLinks: false
       {{- with .Values.gateway.imagePullSecrets }}
@@ -48,24 +48,24 @@ spec:
           {{- end }}
           env:
             - name: DB_DSN
-              valueFrom: {secretKeyRef: {name: {{ include "contextgw.dbSecret" . }}, key: {{ .Values.gateway.database.key }}}}
+              valueFrom: {secretKeyRef: {name: {{ include "gateway.dbSecret" . }}, key: {{ .Values.gateway.database.key }}}}
             {{- if .Values.gateway.sso.enabled }}
             - name: SSO_CLIENT_ID
-              valueFrom: {secretKeyRef: {name: contextgw-sso, key: SSO_CLIENT_ID}}
+              valueFrom: {secretKeyRef: {name: gateway-sso, key: SSO_CLIENT_ID}}
             - name: SSO_CLIENT_SECRET
-              valueFrom: {secretKeyRef: {name: contextgw-sso, key: SSO_CLIENT_SECRET}}
+              valueFrom: {secretKeyRef: {name: gateway-sso, key: SSO_CLIENT_SECRET}}
             {{- end }}
             - name: GATEWAY_VALUES
-              valueFrom: {configMapKeyRef: {name: {{ include "contextgw.fullname" . }}-values, key: GATEWAY_VALUES}}
+              valueFrom: {configMapKeyRef: {name: gateway-values, key: GATEWAY_VALUES}}
             {{- if .Values.gateway.control.enabled }}
             - {name: CONTROL_PLANE_ISSUER, value: {{ required "control.issuer is needed when control.enabled" .Values.gateway.control.issuer | quote }}}
             - name: CONTROL_PLANE_SECRET
-              valueFrom: {secretKeyRef: {name: {{ include "contextgw.controlSecret" . }}, key: {{ .Values.gateway.control.secretKey }}}}
+              valueFrom: {secretKeyRef: {name: {{ include "gateway.controlSecret" . }}, key: {{ .Values.gateway.control.secretKey }}}}
             {{- end }}
             {{- if $.Values.openobserve.enabled }}
             - {name: OTLP_ENDPOINT, value: "http://openobserve:5080/api/default"}
             - name: OPENOBSERVE_BASIC
-              valueFrom: {secretKeyRef: {name: contextgw-openobserve, key: OPENOBSERVE_BASIC}}
+              valueFrom: {secretKeyRef: {name: openobserve-auth, key: OPENOBSERVE_BASIC}}
             {{- end }}
             {{- if .Values.gateway.valkey.url }}
             - {name: VALKEY_URL, value: {{ .Values.gateway.valkey.url | quote }}}
@@ -101,7 +101,7 @@ spec:
         - name: data
           {{- if .Values.gateway.persistence.enabled }}
           persistentVolumeClaim:
-            claimName: {{ default (printf "%s-data" (include "contextgw.fullname" .)) .Values.gateway.persistence.existingClaim }}
+            claimName: {{ default "gateway-data" .Values.gateway.persistence.existingClaim }}
           {{- else }}
           emptyDir: {}
           {{- end }}
@@ -109,7 +109,7 @@ spec:
           emptyDir: {}
         {{- if $.Values.openobserve.enabled }}
         - name: otel
-          configMap: {name: contextgw-otel}
+          configMap: {name: gateway-otel}
         {{- end }}
       {{- with .Values.gateway.nodeSelector }}
       nodeSelector: {{- toYaml . | nindent 8 }}

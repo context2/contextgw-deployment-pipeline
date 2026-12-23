@@ -3,21 +3,22 @@
 {{- $cpOn := .Values.controlPlane.autoClients }}
 {{- $id := .Values.gateway.sso.clientId }}
 {{- $secret := "" }}
-{{- if $gwOn }}{{- $secret = include "saas.keep" (dict "ns" $ns "secret" "contextgw-sso" "key" "SSO_CLIENT_SECRET") }}{{- end }}
+{{- if $gwOn }}{{- $secret = include "saas.keep" (dict "ns" $ns "secret" "gateway-sso" "old" "contextgw-sso" "key" "SSO_CLIENT_SECRET") }}{{- end }}
 {{- $base := printf "https://%s" .Values.domains.console }}
+{{- $p := trimSuffix "/" .Values.gateway.console.base }}
 {{- $cpBase := .Values.controlPlane.baseUrl }}
 {{- $cpId := .Values.controlPlane.auth.clientId }}
 {{- $idpId := .Values.controlPlane.idp.clientId }}
 {{- $cpSecret := "" }}{{- $idpSecret := "" }}
 {{- if $cpOn }}
-{{- $cpSecret = include "saas.keep" (dict "ns" $ns "secret" "contextgw-cp-auth" "key" "CP_OIDC_CLIENT_SECRET") }}
-{{- $idpSecret = include "saas.keep" (dict "ns" $ns "secret" "contextgw-cp-idp" "key" "CP_IDP_CLIENT_SECRET") }}
+{{- $cpSecret = include "saas.keep" (dict "ns" $ns "secret" "control-auth" "old" "contextgw-cp-auth" "key" "CP_OIDC_CLIENT_SECRET") }}
+{{- $idpSecret = include "saas.keep" (dict "ns" $ns "secret" "control-idp" "old" "contextgw-cp-idp" "key" "CP_IDP_CLIENT_SECRET") }}
 {{- end }}
 {{- if $gwOn }}
 apiVersion: v1
 kind: Secret
 metadata:
-  name: contextgw-sso
+  name: gateway-sso
   labels: {app.kubernetes.io/part-of: contextgw}
   annotations:
     helm.sh/hook: pre-install
@@ -29,12 +30,12 @@ stringData:
   SSO_CLIENT_SECRET: {{ $secret | quote }}
 {{- end }}
 {{- if $cpOn }}
-{{- $session := include "saas.keep" (dict "ns" $ns "secret" "contextgw-cp-auth" "key" "CP_SESSION_SECRET") }}
+{{- $session := include "saas.keep" (dict "ns" $ns "secret" "control-auth" "old" "contextgw-cp-auth" "key" "CP_SESSION_SECRET") }}
 ---
 apiVersion: v1
 kind: Secret
 metadata:
-  name: contextgw-cp-auth
+  name: control-auth
   labels: {app.kubernetes.io/part-of: contextgw}
   annotations:
     helm.sh/hook: pre-install
@@ -48,7 +49,7 @@ stringData:
 apiVersion: v1
 kind: Secret
 metadata:
-  name: contextgw-cp-idp
+  name: control-idp
   labels: {app.kubernetes.io/part-of: contextgw}
   annotations:
     helm.sh/hook: pre-install
@@ -79,15 +80,17 @@ data:
     ouId: 01900000-0000-7000-8000-000000000001
     authFlowId: 01900000-0000-7000-8000-000000000061
     allowedUserTypes: [person]
+    registrationFlowId: 01900000-0000-7000-8000-000000000064
+    isRegistrationFlowEnabled: true   # a person can create an account; the gateway then waits for an admin's approval
     inboundAuthConfig:
       - type: oauth2
         config:
           clientId: {{ $id | quote }}
           clientSecret: {{ $secret | quote }}
           redirectUris:
-            - {{ printf "%s/console/callback" $base | quote }}
+            - {{ printf "%s%s/callback" $base $p | quote }}
           postLogoutRedirectUris:
-            - {{ printf "%s/console" $base | quote }}
+            - {{ printf "%s%s/" $base $p | quote }}
           grantTypes: [authorization_code, refresh_token]
           responseTypes: [code]
           tokenEndpointAuthMethod: client_secret_basic

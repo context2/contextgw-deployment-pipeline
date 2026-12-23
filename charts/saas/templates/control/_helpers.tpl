@@ -1,8 +1,8 @@
-{{- define "cp.fullname" -}}
-contextgw-cp
+{{- define "control.fullname" -}}
+control
 {{- end -}}
 
-{{- define "cp.labels" -}}
+{{- define "control.labels" -}}
 app.kubernetes.io/name: contextgw-cp
 app.kubernetes.io/instance: {{ .Release.Name }}
 app.kubernetes.io/version: {{ .Chart.AppVersion | quote }}
@@ -10,11 +10,11 @@ app.kubernetes.io/managed-by: {{ .Release.Service }}
 helm.sh/chart: {{ printf "%s-%s" .Chart.Name .Chart.Version }}
 {{- end -}}
 
-{{- define "cp.selector" -}}
+{{- define "control.selector" -}}
 app.kubernetes.io/name: contextgw-cp
 app.kubernetes.io/instance: {{ .Release.Name }}
 {{- end -}}
 
-{{- define "cp.dbSecret" -}}{{ include "contextgw.dbSecret" . }}{{- end -}}
-{{- define "cp.authSecret" -}}{{ default (printf "%s-auth" (include "cp.fullname" .)) .Values.controlPlane.auth.existingSecret }}{{- end -}}
-{{- define "cp.idpSecret" -}}{{ default (printf "%s-idp" (include "cp.fullname" .)) .Values.controlPlane.idp.existingSecret }}{{- end -}}
+{{- define "control.dbSecret" -}}{{ include "gateway.dbSecret" . }}{{- end -}}
+{{- define "control.authSecret" -}}{{ default "control-auth" .Values.controlPlane.auth.existingSecret }}{{- end -}}
+{{- define "control.idpSecret" -}}{{ default "control-idp" .Values.controlPlane.idp.existingSecret }}{{- end -}}

@@ -43,7 +43,7 @@ spec:
           ports:
             - {name: http, containerPort: 5080}
           envFrom:
-            - secretRef: {name: contextgw-openobserve, optional: false}
+            - secretRef: {name: openobserve-auth, optional: false}
           env:
             - {name: ZO_DATA_DIR, value: /data}
           # The port is the check, so a pod is never restarted for a slow answer; startup allows ten minutes for a large volume

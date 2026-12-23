@@ -25,6 +25,7 @@ gateway:
     requests: {cpu: 100m, memory: 512Mi}
     limits: {cpu: "2", memory: 2Gi}
 controlPlane:
+  pollSeconds: 5
   image: {repository: contextgw-cp, tag: e2e, pullPolicy: Never}
   auth: {disabled: true}
   signupGateway: eu-1

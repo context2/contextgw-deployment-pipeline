@@ -1,7 +1,7 @@
 The SaaS stack is in the "{{ .Release.Namespace }}" namespace, as ClusterIP services:
 
-  contextgw      http://contextgw.{{ .Release.Namespace }}:8080        -> {{ .Values.domains.console }}
-  contextgw-cp   http://contextgw-cp.{{ .Release.Namespace }}:8200     -> {{ .Values.domains.control }}
+  gateway        http://gateway.{{ .Release.Namespace }}:8080        -> {{ .Values.domains.console }}
+  control        http://control.{{ .Release.Namespace }}:8200     -> {{ .Values.domains.control }}
   thunderid      http://thunderid.{{ .Release.Namespace }}:8090      -> {{ .Values.domains.thunderid }}
 
 {{- if .Values.openobserve.enabled }}
@@ -13,4 +13,4 @@ Point your ingresses at them. PostgreSQL (postgres) and Valkey (valkey) are Clus
 ThunderID's first admin password:
   kubectl -n {{ .Release.Namespace }} get secret thunderid-admin-credentials -o jsonpath='{.data.admin-password}' | base64 -d; echo
 The gateway's control secret, to register it in the control plane:
-  kubectl -n {{ .Release.Namespace }} get secret contextgw-control -o jsonpath='{.data.CONTROL_PLANE_SECRET}' | base64 -d; echo
+  kubectl -n {{ .Release.Namespace }} get secret control-secret -o jsonpath='{.data.CONTROL_PLANE_SECRET}' | base64 -d; echo

@@ -2,7 +2,9 @@
 storage:
   r2: {enabled: true, postgres: true, bucket: contextgw}
 gateway:
-  persistence: {accessMode: ReadWriteMany}
+  persistence: {accessMode: ReadWriteMany, size: 3Gi}
+openobserve:
+  persistence: {size: 5Gi}
 thunderid:
   certs: {persistence: {storageClass: r2-static}}
   secrets: {persistence: {storageClass: r2-static}}

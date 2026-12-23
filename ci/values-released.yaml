@@ -5,6 +5,7 @@ bootstrap:
   gatewayName: Release check
   region: ci
 controlPlane:
+  pollSeconds: 5
   auth: {disabled: true}
   signupGateway: eu-1
   idp: {url: ""}

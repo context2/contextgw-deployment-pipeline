@@ -36,15 +36,15 @@ secret() {
 if RESEND_API_KEY=${RESEND_API_KEY:-} && secret resend RESEND_API_KEY; then
   controlplane+=$'  mail: {existingSecret: resend}\n'
 fi
-if secret contextgw-cp-encryption CP_SECRET_KEY; then
-  controlplane+=$'  encryption: {existingSecret: contextgw-cp-encryption}\n'
+if secret control-encryption CP_SECRET_KEY; then
+  controlplane+=$'  encryption: {existingSecret: control-encryption}\n'
 fi
-if STRIPE_KEY=${STRIPE_SECRET_KEY:-} && CP_STRIPE_KEY=$STRIPE_KEY secret contextgw-cp-stripe CP_STRIPE_KEY; then
-  controlplane+=$'  stripe: {existingSecret: contextgw-cp-stripe}\n'
+if STRIPE_KEY=${STRIPE_SECRET_KEY:-} && CP_STRIPE_KEY=$STRIPE_KEY secret control-stripe CP_STRIPE_KEY; then
+  controlplane+=$'  stripe: {existingSecret: control-stripe}\n'
 fi
 # the gateway's intelligence provider key
-if secret contextgw-extra TYPESAFE_API_KEY; then
-  gateway+=$'  extraEnvFrom: [contextgw-extra]\n  config:\n    intelligence: {enabled: true, provider: {type: typesafe, api_key: "env:TYPESAFE_API_KEY"}}\n'
+if secret gateway-extra TYPESAFE_API_KEY; then
+  gateway+=$'  extraEnvFrom: [gateway-extra]\n  config:\n    intelligence: {enabled: true, provider: {type: typesafe, api_key: "env:TYPESAFE_API_KEY"}}\n'
 fi
 if THUNDER_PASSWORD=${THUNDER_ADMIN_PASSWORD:-} && password=$THUNDER_PASSWORD secret thunderid-admin password; then
   thunderid+=$'  setup:\n    admin: {passwordRef: {name: thunderid-admin, key: password}}\n'
@@ -52,17 +52,17 @@ fi
 if [ -n "${R2_ACCESS_KEY_ID:-}" ] && [ -n "${R2_SECRET_ACCESS_KEY:-}" ] && [ -n "${R2_ACCOUNT_ID:-}" ]; then
   # these volumes are prefixes in the bucket: gateway/, openobserve/, thunder/certs/, thunder/secrets/; PostgreSQL stays on the local disk
   storage+="  r2: {enabled: true, bucket: \"${R2_BUCKET:-contextgw}\"}"$'\n'
-  # a bucket needs no big volumes: 2Gi each is the most
-  storage+=$'  gateway: {size: 2Gi}\n  openobserve: {size: 2Gi}\n'
-  gateway+=$'  persistence: {accessMode: ReadWriteMany, size: 2Gi}\n'
-  openobserve+=$'  persistence: {size: 2Gi}\n'
+  # a bucket needs no big volumes: 3Gi for the gateway, 5Gi for OpenObserve
+  storage+=$'  gateway: {size: 3Gi}\n  openobserve: {size: 5Gi}\n'
+  gateway+=$'  persistence: {accessMode: ReadWriteMany, size: 3Gi}\n'
+  openobserve+=$'  persistence: {size: 5Gi}\n'
   thunderid+=$'  certs: {persistence: {storageClass: r2-static}}\n  secrets: {persistence: {storageClass: r2-static}}\n'
   thunderdeploy+=$'    securityContext: {enableFsGroup: false}\n'
 fi
 if gateway_dsn=${DB_DSN:-} && [ -n "$gateway_dsn" ]; then
-  kubectl -n "$NS" create secret generic contextgw-external-db --from-literal=gateway-dsn="$gateway_dsn" --dry-run=client -o yaml | kubectl apply -f - >/dev/null
-  echo "secret contextgw-external-db"
-  gateway+=$'  database: {existingSecret: contextgw-external-db}\n'
+  kubectl -n "$NS" create secret generic external-database --from-literal=gateway-dsn="$gateway_dsn" --dry-run=client -o yaml | kubectl apply -f - >/dev/null
+  echo "secret external-database"
+  gateway+=$'  database: {existingSecret: external-database}\n'
 fi
 if [ -n "${GHCR_TOKEN:-}" ]; then
   kubectl -n "$NS" create secret docker-registry ghcr-pull --docker-server=ghcr.io --docker-username="${GHCR_USER:-token}" --docker-password="$GHCR_TOKEN" \
