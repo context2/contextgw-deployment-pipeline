@@ -32,7 +32,8 @@ app.kubernetes.io/instance: {{ .Release.Name }}
 {{- $_ := set $set "console" (dict "base" .Values.gateway.console.base) -}}
 {{- $p := trimSuffix "/" .Values.gateway.console.base -}}
 {{- if .Values.gateway.sso.enabled -}}
-{{- $sso := dict "issuer" (printf "https://%s" .Values.domains.thunderid) "client_id" "env:SSO_CLIENT_ID" "client_secret" "env:SSO_CLIENT_SECRET" "redirect_uri" (printf "https://%s%s/callback" .Values.domains.console $p) "scopes" (list "openid" "profile" "email" "groups") "access" (dict "mode" "approval") "console_link" true -}}
+{{- $sso := dict "issuer" (printf "https://%s" .Values.domains.thunderid) "client_id" "env:SSO_CLIENT_ID" "client_secret" "env:SSO_CLIENT_SECRET" "redirect_uri" (printf "https://%s%s/callback" .Values.domains.console $p) "scopes" (list "openid" "profile" "email" "groups") "access" (dict "mode" (dig "access" "mode" "auto" .Values.gateway.sso)) "console_link" true -}}
+{{- $_ := set $sso "tenants" (dict "enabled" .Values.gateway.tenants.enabled "plan" .Values.gateway.tenants.plan) -}}
 {{- $_ := set $set "identity" (dict "resource" (printf "https://%s" .Values.domains.console) "sso" $sso) -}}
 {{- end -}}
 {{- toYaml (mergeOverwrite $set (deepCopy .Values.gateway.config)) -}}

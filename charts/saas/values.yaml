@@ -61,8 +61,18 @@ gateway:
   service: {port: 8080}
   database: {existingSecret: database, key: gateway-dsn, dsn: ""}
   # People sign in to the console with ThunderID. The chart makes the client (its secret is generated) in ThunderID and sets it here.
-  # A new person waits for an admin's approval, and `cx link` still signs an admin in.
-  sso: {enabled: true, clientId: contextgw-console}
+  # access.mode auto: a person who signs in is let in with no approval; `cx link` still signs the operator in.
+  sso: {enabled: true, clientId: contextgw-console, access: {mode: auto}}
+  # A person who signs in becomes a tenant: their own workspace (an organization) on the starter plan until the control plane adopts it.
+  # Set enabled to false for a deployment where every person shares the organizations an admin made.
+  tenants:
+    enabled: true
+    # the starter plan, the same as the control plane's free plan; orgs is how many organizations a tenant may have, its own included
+    plan:
+      id: free
+      name: Free
+      limits: {orgs: 3, spaces: 1, tokens: 3, documents: 200, requests_per_minute: 30, searches_per_day: 200, context_tokens_per_day: 50000, intelligence_calls_per_day: 0}
+      features: {intelligence: false, memory: true, connectors: [files]}
   # The console is served at the root of its host: https://console.cxt2.xyz/. Set /console to keep the old path.
   console: {base: /}
   control: {enabled: true, issuer: control.cxt2.xyz, existingSecret: control-secret, secretKey: CONTROL_PLANE_SECRET, secret: "", consoleHost: console.cxt2.xyz}
@@ -92,7 +102,7 @@ controlPlane:
   service: {port: 8200}
   baseUrl: https://control.cxt2.xyz
   issuer: control.cxt2.xyz
-  pollSeconds: 60
+  pollSeconds: 60   # how often it reads each gateway; a tenant who signed in is adopted on the next read
   # Self-serve sign-up: anyone can create a tenant on the gateway of this release (Basic plan, a welcome mail). Set signup to false to close it.
   signup: true
   signupGateway: ""   # the gateway new tenants land on; empty means this release's own gateway

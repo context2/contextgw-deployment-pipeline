@@ -58,5 +58,13 @@ jobs:
           out=$(helm template contextgw charts/saas -n saas --set controlPlane.enabled=false)
           ! echo "$out" | grep -E 'name: control$'
           [ "$(echo "$out" | grep -c '^kind: Ingress$')" = 3 ]
+      - name: A person who signs in becomes a tenant, with no approval and the starter plan
+        run: |
+          for values in "--set controlPlane.auth.disabled=true" "-f ci/values-e2e.yaml" "-f ci/values-k3s.yaml" "-f ci/values-k3s.yaml -f ci/values-r2.yaml"; do
+            cfg=$(helm template contextgw charts/saas -n saas $values -s templates/gateway/configmap.yaml | yq '.data.GATEWAY_VALUES')
+            echo "$cfg" | yq -e '.identity.sso.access.mode == "auto" and .identity.sso.tenants.enabled == true and .identity.sso.tenants.plan.id == "free" and .identity.sso.tenants.plan.limits.orgs == 3'
+          done
+          off=$(helm template contextgw charts/saas -n saas --set gateway.tenants.enabled=false -s templates/gateway/configmap.yaml | yq '.data.GATEWAY_VALUES')
+          echo "$off" | yq -e '.identity.sso.tenants.enabled == false'
       - name: Shell scripts
         run: shellcheck -S warning scripts/*.sh
