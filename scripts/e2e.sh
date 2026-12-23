@@ -162,7 +162,7 @@ signup=$(cpcall POST "http://127.0.0.1:$CP/api/public/signup" -H 'content-type: 
 check "sign-up creates a tenant and a first token (HTTP 201)" "[ $signup = 201 ] && jq -e '.token // .access_token // .tenant_id' $body"
 SELF_TOKEN=$(json '.token // .access_token // empty')
 check "the welcome mail reaches the person who signed up" "wait_for welcome 60 \"mails | jq -e '[.messages[]|select(.To[0].Address==\\\"first.owner@example.com\\\")]|length>0'\""
-check "the new tenant is on the Free plan" "[ \"\$(call GET http://127.0.0.1:$CP/api/tenants)\" = 200 ] && jq -e '.tenants[]|select(.tenant_id==\"selfserve\")|.plan_name==\"Free\"' $body"
+check "the new tenant owns an organization on the Basic plan" "[ \"\$(call GET http://127.0.0.1:$CP/api/tenants)\" = 200 ] && jq -e '.tenants[]|select(.tenant_id==\"selfserve\")|.plans|startswith(\"Basic\")' $body"
 
 section "The gateway speaks the control plane's newer adapter"
 CTRL_SECRET=$(k get secret "$(helm -n "$NS" get values "$RELEASE" -a -o json | jq -r '.gateway.control.existingSecret // "control-secret"')" \
@@ -264,7 +264,7 @@ fi
 
 section "The control plane adopts a tenant who signed in"
 if [ -n "$TENANT_ORG" ]; then
-  check "the tenant appears in the control plane, on the starter plan, in sync" "wait_for adopt 60 \"curl -fsS http://127.0.0.1:$CP/api/tenants | jq -e '.tenants[]|select(.tenant_id==\\\"$TENANT_ORG\\\")|select(.origin==\\\"gateway\\\" and .synced==true and (.plan_name==\\\"Free\\\" or .plan_name==\\\"Basic\\\"))'\""
+  check "the tenant appears in the control plane, on the starter plan, in sync" "wait_for adopt 60 \"curl -fsS http://127.0.0.1:$CP/api/tenants | jq -e '.tenants[]|select(.tenant_id==\\\"$TENANT_ORG\\\")|select(.origin==\\\"gateway\\\" and .synced==true and (.plans|startswith(\\\"Basic\\\") or startswith(\\\"Standard\\\")))'\""
   check "the tenant gets the welcome mail" "wait_for twelcome 60 \"mails | jq -e '[.messages[]|select(.To[0].Address==\\\"$TENANT_EMAIL\\\")]|length>0'\""
 else
   skip "adoption of a signed-in tenant: no one could sign in (above)"
@@ -291,10 +291,10 @@ check "capabilities name no model or provider" "! grep -qiE 'jev|typesafe|bge|mi
 status=$(call GET "http://127.0.0.1:$GW/cx/v1/admin/console/orgs" "${auth[@]}")
 check "the organizations page names no model" "! grep -qiE 'jev|typesafe|bge|minilm|embedder|reranker|ms-marco|\"models\"' $body"
 
-section "Each organization has its own plan: a new one starts on Free"
+section "Each organization has its own plan: a new one starts on Basic"
 if [ "$CP_ROUND2" = true ]; then
   status=$(call GET "http://127.0.0.1:$CP/api/orgs?tenant=acme")
-  check "a child the control plane made under a Pro tenant is on Free" "[ $status = 200 ] && jq -e '[.orgs[]|select(.org_id==\"acme-eu\")][0].plan_id==\"free\"' $body && jq -e '[.orgs[]|select(.org_id==\"acme\")][0].plan_id==\"pro\"' $body"
+  check "a child the control plane made under an Ultimate organization is on Basic" "[ $status = 200 ] && jq -e '[.orgs[]|select(.org_id==\"acme-eu\")][0].plan_id==\"free\"' $body && jq -e '[.orgs[]|select(.org_id==\"acme\")][0].plan_id==\"pro\"' $body"
   check "the gateway has the child's own limits, not its parent's" "wait_for own 60 \"[ \\\"\\\$(control GET /orgs/acme-eu)\\\" = 200 ] && jq -e '.plan.id==\\\"free\\\" and .plan.limits.spaces!=77' $body\""
   status=$(call GET "http://127.0.0.1:$CP/api/billing")
   check "billing has a row per organization, not per tenant" "[ $status = 200 ] && jq -e '[..|objects|select(((.key // .org_key // \"\")|tostring)|test(\":acme-eu$\"))]|length>0' $body"
@@ -309,11 +309,11 @@ if [ "$GW_ADAPTER" -ge 3 ] 2>/dev/null && [ -n "${SELF_TOKEN:-}" ]; then
   check "a tenant on Pro adds an organization in the gateway console" "[ $status = 200 ]"
   status=$(call GET "http://127.0.0.1:$GW/cx/v1/admin/console/orgs" "${self[@]}")
   # .orgs holds only the top organizations the caller reaches; .tree holds every one, children included
-  check "the new organization starts on Free with Free's limits, while its parent stays on Pro" \
+  check "the new organization starts on Basic with Basic's limits, while its parent stays on Ultimate" \
     "[ $status = 200 ] && jq -e '([.tree[]|select(.org_id==\"selfserve-team\")][0].plan|.id==\"free\" and .limits.spaces==1) and ([.tree[]|select(.org_id==\"selfserve\")][0].plan.id==\"pro\")' $body"
   check "the gateway keeps that plan on the organization itself" "[ \"\$(control GET /orgs/selfserve-team)\" = 200 ] && jq -e '.plan.id==\"free\" and .plan.limits.spaces==1' $body"
 else
-  skip "a new organization in the gateway console starts on Free: needs adapter 3 and the self-serve token"
+  skip "a new organization in the gateway console starts on Basic: needs adapter 3 and the self-serve token"
 fi
 
 section "Members and invites, through the gateway's API"
