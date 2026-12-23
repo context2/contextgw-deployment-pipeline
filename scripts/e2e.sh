@@ -308,8 +308,10 @@ if [ "$GW_ADAPTER" -ge 3 ] 2>/dev/null && [ -n "${SELF_TOKEN:-}" ]; then
   status=$(call PUT "http://127.0.0.1:$GW/cx/v1/admin/console/orgs" "${self[@]}" -d '{"org_id":"selfserve-team","name":"Team","parent":"selfserve"}')
   check "a tenant on Pro adds an organization in the gateway console" "[ $status = 200 ]"
   status=$(call GET "http://127.0.0.1:$GW/cx/v1/admin/console/orgs" "${self[@]}")
+  # .orgs holds only the top organizations the caller reaches; .tree holds every one, children included
   check "the new organization starts on Free with Free's limits, while its parent stays on Pro" \
-    "[ $status = 200 ] && jq -e '([.orgs[]|select(.org_id==\"selfserve-team\")][0].plan|.id==\"free\" and .limits.spaces==1) and ([.orgs[]|select(.org_id==\"selfserve\")][0].plan.id==\"pro\")' $body"
+    "[ $status = 200 ] && jq -e '([.tree[]|select(.org_id==\"selfserve-team\")][0].plan|.id==\"free\" and .limits.spaces==1) and ([.tree[]|select(.org_id==\"selfserve\")][0].plan.id==\"pro\")' $body"
+  check "the gateway keeps that plan on the organization itself" "[ \"\$(control GET /orgs/selfserve-team)\" = 200 ] && jq -e '.plan.id==\"free\" and .plan.limits.spaces==1' $body"
 else
   skip "a new organization in the gateway console starts on Free: needs adapter 3 and the self-serve token"
 fi
@@ -391,8 +393,8 @@ section "The customer portal: operators and customers see different pages"
 if [ "$CP_ROUND2" = true ]; then
   # sign-in is off in this install, so every call here is an operator (admin)
   check "an operator is told the account pages are for customers (HTTP 403)" "[ \"\$(call GET http://127.0.0.1:$CP/api/account)\" = 403 ]"
-  check "a write without the console header is refused (HTTP 403)" "[ \"\$(call POST http://127.0.0.1:$CP/api/tenants -H 'content-type: application/json' -d '{\"tenant_id\":\"nohdr\",\"name\":\"No header\",\"gateway\":\"eu-1\"}')\" = 403 ]"
-  check "and nothing was made by it" "[ \"\$(call GET http://127.0.0.1:$CP/api/tenants)\" = 200 ] && jq -e '[.tenants[]|select(.tenant_id==\"nohdr\")]|length==0' $body"
+  # the X-CP-Console header guards cookie sessions; with sign-in off there is no cookie, so the control plane's own
+  # tests (CP_SRC, below) check it rather than this install
   check "the session reports the operator's role" "[ \"\$(call GET http://127.0.0.1:$CP/api/me)\" = 200 ] && jq -e '.role==\"admin\"' $body"
 else
   skip "the customer portal: the control plane predates it (built from an older ref)"
