@@ -54,6 +54,9 @@ spec:
             - {name: CP_OIDC_CLIENT_ID, value: {{ required "auth.clientId is needed when sign-in is on" .Values.controlPlane.auth.clientId | quote }}}
             {{- if .Values.controlPlane.auth.firstAdmin }}
             - {name: CP_FIRST_ADMIN, value: "true"}
+            {{- with .Values.controlPlane.auth.firstAdminEmail }}
+            - {name: CP_FIRST_ADMIN_EMAIL, value: {{ . | quote }}}
+            {{- end }}
             {{- end }}
             - {name: CP_ADMIN_GROUP, value: {{ .Values.controlPlane.auth.adminGroup | quote }}}
             - {name: CP_VIEWER_GROUP, value: {{ .Values.controlPlane.auth.viewerGroup | quote }}}

@@ -2,8 +2,8 @@ apiVersion: v2
 name: saas
 description: "The Context Gateway SaaS in one chart: the gateway, the control plane and ThunderID, with PostgreSQL, Valkey and local storage"
 type: application
-version: 0.3.1
-appVersion: "0.3.1"
+version: 0.4.0
+appVersion: "0.4.0"
 dependencies:
   # ThunderID's own chart, used as published
   - {name: thunderid, version: 2.0.0-m3, repository: "oci://ghcr.io/thunder-id/helm-charts"}

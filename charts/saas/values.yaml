@@ -70,7 +70,7 @@ bootstrap:
 
 # The gateway
 gateway:
-  image: {repository: ghcr.io/context2/cxt2/gateway, tag: "0.12.0", pullPolicy: IfNotPresent}
+  image: {repository: ghcr.io/context2/cxt2/gateway, tag: "0.13.0", pullPolicy: IfNotPresent}
   imagePullSecrets: []
   replicaCount: 1
   autoscaling: {enabled: true, minReplicas: 1, maxReplicas: 4, targetCPUUtilizationPercentage: 70}
@@ -113,7 +113,7 @@ gateway:
 # The control plane. The deploy turns it off until its sign-in (a ThunderID client) is set, so it is never open without one.
 controlPlane:
   enabled: true
-  image: {repository: ghcr.io/context2/cxt2/control, tag: "0.4.0", pullPolicy: IfNotPresent}
+  image: {repository: ghcr.io/context2/cxt2/control, tag: "0.5.0", pullPolicy: IfNotPresent}
   imagePullSecrets: []
   replicaCount: 1
   service: {port: 8200}
@@ -127,7 +127,7 @@ controlPlane:
   # ThunderID makes the control plane's two clients when it is first set up; their secrets are generated into the Secrets
   # control-auth and control-idp. The first person to sign in becomes the admin (firstAdmin), unless a group is set up.
   autoClients: true
-  auth: {disabled: false, issuer: "https://thunder.cxt2.xyz", clientId: contextgw-control, existingSecret: control-auth, firstAdmin: true, clientSecret: "", sessionSecret: "", adminGroup: cp-admin, viewerGroup: cp-viewer}
+  auth: {disabled: false, issuer: "https://thunder.cxt2.xyz", clientId: contextgw-control, existingSecret: control-auth, firstAdmin: true, firstAdminEmail: "admin@example.com", clientSecret: "", sessionSecret: "", adminGroup: cp-admin, viewerGroup: cp-viewer}
   idp: {url: "http://thunderid:8090", resource: "https://localhost:8090/mcp", clientId: contextgw-control-users, existingSecret: control-idp, clientSecret: ""}
   # Stripe: a Secret with CP_STRIPE_KEY (a test or live secret key) and, optionally, CP_STRIPE_WEBHOOK_SECRET. Without the
   # webhook secret the control plane registers its own webhook at baseUrl + /api/public/stripe/webhook and keeps its secret
@@ -212,7 +212,7 @@ thunderid:
   # account. Off until chart 0.4.0 turns it on; it needs controlPlane.autoClients and controlPlane.idp.url.
   # image is a full reference (repository:tag) or {repository, tag, pullPolicy}; empty means the gateway's image.
   branding:
-    enabled: false
+    enabled: true
     image: ""
   bootstrap:
     configMap: {name: thunderid-bootstrap-gateway, files: [20-gateway-console.yaml, 30-control-plane.yaml, 31-control-plane-users.yaml, 32-control-plane-users-role.yaml]}
