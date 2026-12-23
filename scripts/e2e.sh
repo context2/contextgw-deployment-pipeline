@@ -122,6 +122,12 @@ check "suspending an organization mails the tenant's contact" "wait_for susp 60 
 call PATCH "http://127.0.0.1:$CP/api/orgs/eu-1:acme-eu" -H 'content-type: application/json' -d '{"status":"active"}' >/dev/null
 check "the mail is plain text and HTML, and names no model" "mails | jq -e '.messages|length>0' && id=\$(mails | jq -r '.messages[0].ID') && curl -fsS http://127.0.0.1:$MP/api/v1/message/\$id | jq -e '(.Text|length>0) and (.HTML|length>0) and ((.HTML+.Text)|test(\"jev|embedder|reranker|bge\";\"i\")|not)'"
 
+section "The gateway publishes no map of itself"
+for path in /cx/v1/openapi.json /cx/v1/docs /.well-known/context-provider /.well-known/agent-card.json; do
+  check "$path answers 404" "[ \"\$(call GET http://127.0.0.1:$GW$path)\" = 404 ]"
+done
+check "the token key set stays public" "[ \"\$(call GET http://127.0.0.1:$GW/.well-known/jwks.json)\" = 200 ]"
+
 section "A customer sees none of what runs underneath"
 auth=(-H "Authorization: Bearer $TOKEN")
 status=$(call GET "http://127.0.0.1:$GW/cx/v1/capabilities" "${auth[@]}")

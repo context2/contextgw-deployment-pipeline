@@ -68,6 +68,7 @@ gateway:
   config:
     console: {allow_install: true}   # the control plane installs, updates and removes modules through the gateway
     pipeline: {startup_sync: background}
+    expose: {docs: false, discovery: false}   # a managed deployment publishes no API document and no discovery document
   persistence: {enabled: true, existingClaim: "", storageClass: "", size: 10Gi, accessMode: ReadWriteOnce}
   resources:
     requests: {cpu: 200m, memory: 768Mi}
