@@ -1,3 +1,4 @@
+{{- /* The sign-in clients: their Secrets, and the ConfigMap ThunderID makes them from on its first setup */ -}}
 {{- include "saas.checkGate" . }}
 {{- $ns := .Release.Namespace }}
 {{- $gwOn := .Values.gateway.sso.enabled }}

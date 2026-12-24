@@ -40,19 +40,15 @@ jobs:
           ! echo "$out" | grep -E '^kind: (PersistentVolume|StorageClass)$'   # local-path makes the volumes
           kube=$(helm template contextgw charts/saas -n saas -f ci/values-e2e.yaml)
           ! echo "$kube" | grep -E '^kind: (Ingress|HTTPRoute|Gateway)$'
-      - name: In R2 mode every claim has a volume on its own prefix in the bucket
+      - name: In R2 mode every volume but PostgreSQL's is on its own prefix in the bucket
         run: |
           out=$(helm template contextgw charts/saas -n saas -f ci/values-r2.yaml)
-          for p in postgres gateway openobserve thunder/certs thunder/secrets; do echo "$out" | grep -q "volumeHandle: contextgw/$p$"; done
-          [ "$(echo "$out" | grep -c 'driver: ru.yandex.s3.csi')" = 5 ]
-          [ "$(echo "$out" | grep -cE 'storageClassName: "?r2-static"?$')" = 10 ]   # five volumes and their five claims
-          ! echo "$out" | grep -E 'local-path|hostPath'
-      - name: In R2 mode without r2.postgres, PostgreSQL stays on the local disk
-        run: |
-          out=$(helm template contextgw charts/saas -n saas -f ci/values-r2.yaml --set storage.r2.postgres=false)
+          for p in gateway openobserve thunder/certs thunder/secrets; do echo "$out" | grep -q "volumeHandle: contextgw/$p$"; done
           ! echo "$out" | grep -q "volumeHandle: contextgw/postgres$"
           [ "$(echo "$out" | grep -c 'driver: ru.yandex.s3.csi')" = 4 ]
-          echo "$out" | awk '/^kind: StatefulSet/{n=0} /name: postgres$/{n=1} n&&/storageClassName/{print}' | grep -q local-path
+          [ "$(echo "$out" | grep -cE 'storageClassName: "?r2-static"?$')" = 8 ]   # four volumes and their four claims
+          [ "$(echo "$out" | yq 'select(.kind == "StatefulSet" and .metadata.name == "postgres") | .spec.volumeClaimTemplates[0].spec.storageClassName')" = local-path ]
+          ! echo "$out" | grep -E 'hostPath'
       - name: Without a sign-in the control plane is not installed
         run: |
           out=$(helm template contextgw charts/saas -n saas --set controlPlane.enabled=false)
@@ -85,4 +81,6 @@ jobs:
           if grep -q CP_STRIPE <<<"$plain"; then echo 'Stripe env without a Secret'; exit 1; fi
           grep -q 'CP_PORTAL, value: "off"' <<<"$($base --set controlPlane.portal=false)"
       - name: Shell scripts
-        run: shellcheck -S warning scripts/*.sh
+        run: shellcheck -x -S warning scripts/*.sh scripts/lib/*.sh
+      - name: The branding job against an in-memory ThunderID
+        run: python3 -m unittest -v tests/test_branding.py

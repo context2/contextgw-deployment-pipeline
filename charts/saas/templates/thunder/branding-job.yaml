@@ -1,20 +1,7 @@
 # Copyright 2026 CXT2. SPDX-License-Identifier: LicenseRef-CXT2-Proprietary
-# Brands ThunderID after each install and upgrade (files/thunder/branding.py): theme, layout, sign-in flows, CORS,
-# the Resend mail sender and the two apps. Rerunning it changes nothing that is already in place.
-# Values read:
-#   thunderid.branding.enabled       bool, default false until chart 0.4.0: runs the job; never moves the sign-in
-#   thunderid.branding.image         {repository, tag, pullPolicy} or "repo:tag", default gateway.image
-#   identity.customGate              bool, default false: recovery links land on https://<domains.console>/gate/recovery
-#   identity.termsUrl                default https://cxt2.xyz/terms
-#   identity.privacyUrl              default https://cxt2.xyz/privacy
-#   domains.console, domains.control
-#   controlPlane.enabled, controlPlane.autoClients (both needed: the job uses the control-idp client)
-#   controlPlane.idp.{url,resource,clientId,existingSecret}   secret key CP_IDP_CLIENT_SECRET
-#   controlPlane.auth.{clientId,existingSecret}               secret key CP_OIDC_CLIENT_SECRET (optional)
-#   gateway.sso.clientId, secret gateway-sso                  secret key SSO_CLIENT_SECRET (optional)
-#   controlPlane.mail.{existingSecret,host,port,security,from} secret key RESEND_API_KEY (optional)
+{{- /* Brands ThunderID after each install and upgrade (files/thunder/branding.py): theme, layout, flows, CORS, mail sender, the two apps. Rerunnable. */ -}}
+{{- /* It signs in with the control plane's Users client (control-idp), so it needs controlPlane.enabled and controlPlane.autoClients. */ -}}
 {{- $branding := .Values.thunderid.branding | default dict }}
-{{- $identity := .Values.identity | default dict }}
 {{- if and ($branding.enabled | default false) .Values.controlPlane.enabled .Values.controlPlane.autoClients }}
 {{- $image := $branding.image | default .Values.gateway.image }}
 {{- $ref := "" }}{{- $pull := "IfNotPresent" }}
@@ -86,9 +73,9 @@ spec:
                   key: CP_IDP_CLIENT_SECRET
             - {name: CONSOLE_HOST, value: {{ .Values.domains.console | quote }}}
             - {name: CONTROL_HOST, value: {{ .Values.domains.control | quote }}}
-            - {name: CUSTOM_GATE, value: {{ (dig "customGate" false $identity) | toString | quote }}}
-            - {name: TERMS_URL, value: {{ (dig "termsUrl" "https://cxt2.xyz/terms" $identity) | quote }}}
-            - {name: PRIVACY_URL, value: {{ (dig "privacyUrl" "https://cxt2.xyz/privacy" $identity) | quote }}}
+            - {name: CUSTOM_GATE, value: {{ .Values.identity.customGate | toString | quote }}}
+            - {name: TERMS_URL, value: {{ .Values.identity.termsUrl | quote }}}
+            - {name: PRIVACY_URL, value: {{ .Values.identity.privacyUrl | quote }}}
             - {name: CONSOLE_CLIENT_ID, value: {{ .Values.gateway.sso.clientId | quote }}}
             - name: CONSOLE_CLIENT_SECRET
               valueFrom: {secretKeyRef: {name: gateway-sso, key: SSO_CLIENT_SECRET, optional: true}}

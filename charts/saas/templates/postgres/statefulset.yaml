@@ -1,3 +1,4 @@
+{{- /* PostgreSQL, a pre-install hook so it is up before ThunderID's setup job; kept on upgrade */ -}}
 apiVersion: apps/v1
 kind: StatefulSet
 metadata:
@@ -6,15 +7,15 @@ metadata:
     helm.sh/hook: pre-install
     helm.sh/hook-weight: "-40"
     helm.sh/hook-delete-policy: before-hook-creation
-  labels: {{- include "pg.labels" . | nindent 4 }}
+  labels: {{- include "postgres.labels" . | nindent 4 }}
 spec:
   serviceName: postgres
   replicas: 1
   selector:
-    matchLabels: {{- include "pg.selector" . | nindent 6 }}
+    matchLabels: {{- include "postgres.selector" . | nindent 6 }}
   template:
     metadata:
-      labels: {{- include "pg.labels" . | nindent 8 }}
+      labels: {{- include "postgres.labels" . | nindent 8 }}
       annotations:
         checksum/init: {{ include (print $.Template.BasePath "/postgres/init.yaml") . | sha256sum }}
     spec:
@@ -25,11 +26,8 @@ spec:
         runAsNonRoot: true
         runAsUser: 999
         runAsGroup: 999
-        {{- if not (and .Values.storage.r2.enabled .Values.storage.r2.postgres) }}
-        # on R2 the mount already has the owner; a recursive change of group there would fail or be slow
         fsGroup: 999
         fsGroupChangePolicy: OnRootMismatch
-        {{- end }}
         seccompProfile: {type: RuntimeDefault}
       containers:
         - name: postgres
@@ -51,7 +49,7 @@ spec:
               valueFrom: {secretKeyRef: {name: {{ .Values.postgres.auth.existingSecret }}, key: contextgw-password}}
             - name: THUNDER_PASSWORD
               valueFrom: {secretKeyRef: {name: {{ .Values.postgres.auth.existingSecret }}, key: thunder-password}}
-          # the first start builds the data directory, slowly on a bucket: no liveness check until it is up, for up to two hours
+          # no liveness check until the first start has built the data directory, for up to two hours
           startupProbe:
             exec: {command: [pg_isready, -U, postgres, -h, 127.0.0.1]}
             periodSeconds: 10

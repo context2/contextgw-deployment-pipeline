@@ -1,3 +1,4 @@
+{{- /* The control plane: one pod (its state is one document), signing in with ThunderID, with mail and optional Stripe */ -}}
 {{- if .Values.controlPlane.enabled }}
 apiVersion: apps/v1
 kind: Deployment

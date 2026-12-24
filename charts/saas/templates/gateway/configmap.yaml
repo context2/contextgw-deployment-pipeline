@@ -1,3 +1,4 @@
+{{- /* The gateway's settings (gateway.values), read by the pod as GATEWAY_VALUES */ -}}
 apiVersion: v1
 kind: ConfigMap
 metadata:

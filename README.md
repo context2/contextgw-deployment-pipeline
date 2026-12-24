@@ -21,7 +21,7 @@
 - A K3s server: 2 vCPU and 4 GB minimum, 4 vCPU and 8 GB recommended.
 - Four DNS `A` records to the server: `console`, `control`, `thunder`, `obs` under `cxt2.xyz`.
 - Ports 80 and 443 open.
-- `DB_DSN` (optional): leave empty to use the PostgreSQL in the cluster (postgres-0, database contextgw, kept on its volume, on R2 when R2 is set); or a DSN such as `postgresql://user:pass@host:5432/contextgw` (needs pgvector).
+- `DB_DSN` (optional): leave empty to use the PostgreSQL in the cluster (postgres-0, database contextgw, kept on the node's disk); or a DSN such as `postgresql://user:pass@host:5432/contextgw` (needs pgvector).
 - R2 (optional): with the R2 secrets set, the gateway, OpenObserve and ThunderID keep their data in the bucket, under `gateway/`, `openobserve/`, `thunder/certs/` and `thunder/secrets/`. PostgreSQL stays on the node's disk, because a database on a bucket is very slow. The R2 token needs Object Read & Write on the bucket.
 
 **2. Secrets and variables**

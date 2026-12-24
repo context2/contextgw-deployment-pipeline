@@ -8,7 +8,11 @@ The SaaS stack is in the "{{ .Release.Namespace }}" namespace, as ClusterIP serv
   openobserve    http://openobserve.{{ .Release.Namespace }}:5080      -> {{ .Values.domains.obs }}
 {{- end }}
 
-Point your ingresses at them. PostgreSQL (postgres) and Valkey (valkey) are ClusterIP services too.
+{{ if .Values.ingress.enabled -}}
+Each public name has an Ingress on {{ .Values.ingress.className }} with a certificate from {{ .Values.ingress.clusterIssuer }}.
+{{- else -}}
+Point your ingresses at them.
+{{- end }} PostgreSQL (postgres) and Valkey (valkey) are ClusterIP services too.
 
 ThunderID's first admin password:
   kubectl -n {{ .Release.Namespace }} get secret thunderid-admin-credentials -o jsonpath='{.data.admin-password}' | base64 -d; echo

@@ -10,7 +10,7 @@
 #                                                     control plane registers its own at https://<control>/api/public/stripe/webhook
 #   TYPESAFE_API_KEY                                  the gateway's intelligence provider
 #   THUNDER_ADMIN_PASSWORD                            ThunderID's first admin password (otherwise it is generated)
-#   R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, R2_ACCOUNT_ID   Cloudflare R2: every volume lives in the bucket, one prefix each
+#   R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, R2_ACCOUNT_ID   Cloudflare R2: the gateway, OpenObserve and ThunderID volumes, one prefix each
 #   R2_BUCKET                                         the bucket (default contextgw)
 #   DB_DSN                                            optional; both the gateway and the control plane use it (otherwise postgres-0, database contextgw)
 #   GHCR_USER, GHCR_TOKEN                             to pull private images from ghcr.io
@@ -21,7 +21,7 @@ OUT=${2:?values file}
 kubectl create namespace "$NS" --dry-run=client -o yaml | kubectl apply -f -
 
 # the lines under each top-level key; each key is written once, since a values file keeps only the last of a repeated key
-gateway="" controlplane="" thunderid="" thunderdeploy="" storage="" postgres="" openobserve=""
+gateway="" controlplane="" thunderid="" thunderdeploy="" storage="" openobserve=""
 
 # a Secret from the variables that are set; the names of the keys are the variables'
 secret() {
@@ -35,7 +35,7 @@ secret() {
   echo "secret $name"
 }
 
-if RESEND_API_KEY=${RESEND_API_KEY:-} && secret resend RESEND_API_KEY; then
+if secret resend RESEND_API_KEY; then
   controlplane+=$'  mail: {existingSecret: resend}\n'
 fi
 if secret control-encryption CP_SECRET_KEY; then
@@ -50,7 +50,7 @@ fi
 if secret gateway-extra TYPESAFE_API_KEY; then
   gateway+=$'  extraEnvFrom: [gateway-extra]\n  config:\n    intelligence: {enabled: true, provider: {type: typesafe, api_key: "env:TYPESAFE_API_KEY"}}\n'
 fi
-if THUNDER_PASSWORD=${THUNDER_ADMIN_PASSWORD:-} && password=$THUNDER_PASSWORD secret thunderid-admin password; then
+if password=${THUNDER_ADMIN_PASSWORD:-} secret thunderid-admin password; then
   thunderid+=$'  setup:\n    admin: {passwordRef: {name: thunderid-admin, key: password}}\n'
 fi
 if [ -n "${R2_ACCESS_KEY_ID:-}" ] && [ -n "${R2_SECRET_ACCESS_KEY:-}" ] && [ -n "${R2_ACCOUNT_ID:-}" ]; then
@@ -83,7 +83,6 @@ fi
   [ -z "$gateway" ] || printf 'gateway:\n%s' "$gateway"
   [ -z "$controlplane" ] || printf 'controlPlane:\n%s' "$controlplane"
   [ -z "$thunderid" ] || printf 'thunderid:\n%s' "$thunderid"
-  [ -z "$postgres" ] || printf 'postgres:\n%s' "$postgres"
   [ -z "$openobserve" ] || printf 'openobserve:\n%s' "$openobserve"
 } > "$OUT"
 echo "values written to $OUT:"; cat "$OUT"

@@ -3,7 +3,7 @@ apiVersion: batch/v1
 kind: Job
 metadata:
   name: postgres-ready
-  labels: {{- include "pg.labels" . | nindent 4 }}
+  labels: {{- include "postgres.labels" . | nindent 4 }}
   annotations:
     helm.sh/hook: pre-install
     helm.sh/hook-weight: "-35"
@@ -38,7 +38,7 @@ spec:
               # the first start runs the init script and then restarts the server: wait until it stays up
               sleep 5
               until pg_isready -h postgres -p 5432 -U postgres; do sleep 2; done
-              # the init script runs once and can be cut short on a slow volume: make sure its roles and databases exist
+              # the init script runs only once and can be cut short: make sure its roles and databases exist
               psql -h postgres -U postgres -d postgres -v ON_ERROR_STOP=1 <<SQL
               SELECT 'CREATE ROLE contextgw LOGIN PASSWORD ''$CONTEXTGW_PASSWORD''' WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'contextgw') \gexec
               SELECT 'CREATE ROLE thunder LOGIN PASSWORD ''$THUNDER_PASSWORD''' WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'thunder') \gexec

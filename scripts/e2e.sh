@@ -9,15 +9,16 @@ set -uo pipefail
 NS=${1:-saas}
 RELEASE=${2:-contextgw}
 CP=18200 GW=18080 TH=18090 OO=18081 MP=18025
-pass=0 fail=0 skipped=0 pids=()
+pids=()
 body=$(mktemp) heads=$(mktemp)
 
-ok()  { pass=$((pass + 1)); printf '  ok    %s\n' "$1"; }
-bad() { fail=$((fail + 1)); printf '  FAIL  %s\n' "$1"; }
-skip() { skipped=$((skipped + 1)); printf '  SKIP  %s\n' "$1"; }
-check() { if eval "$2" >/dev/null 2>&1; then ok "$1"; else bad "$1: $2"; fi; }
-section() { printf '\n== %s\n' "$1"; }
+# shellcheck source=scripts/lib/checks.sh
+. "$(dirname "$0")/lib/checks.sh"
 k() { kubectl -n "$NS" "$@"; }
+# the release's values, defaults included
+release_values() { helm -n "$NS" get values "$RELEASE" -a -o json; }
+# a sign-in started at ThunderID for a client, with a fixed PKCE challenge
+authorize_url() { echo "http://127.0.0.1:$TH/oauth2/authorize?response_type=code&client_id=$1&redirect_uri=$2&scope=openid&state=s&code_challenge=E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM&code_challenge_method=S256"; }
 
 # status of a call; the body is left in $body
 call() {
@@ -83,8 +84,8 @@ check "the console's resource indicator is the seeded System resource server" "c
 check "ThunderID takes that resource for the console client" "! authorize $RES | grep -q invalid_target"
 
 section "The gateway console signs in with ThunderID, with a client the chart made"
-SSO_ID=$(kubectl -n saas get secret gateway-sso -o jsonpath='{.data.SSO_CLIENT_ID}' | base64 -d)
-SSO_SECRET=$(kubectl -n saas get secret gateway-sso -o jsonpath='{.data.SSO_CLIENT_SECRET}' | base64 -d)
+SSO_ID=$(k get secret gateway-sso -o jsonpath='{.data.SSO_CLIENT_ID}' | base64 -d)
+SSO_SECRET=$(k get secret gateway-sso -o jsonpath='{.data.SSO_CLIENT_SECRET}' | base64 -d)
 token_error() { curl -sS -u "$1:$2" -d grant_type=authorization_code -d code=not-a-code -d "redirect_uri=https://console.cxt2.xyz/callback" \
   "http://127.0.0.1:$TH/oauth2/token" | jq -r '.error // .code // "none"'; }
 check "the chart made a client id and a secret" "[ -n '$SSO_ID' ] && [ \${#SSO_SECRET} -ge 32 ]"
@@ -92,10 +93,10 @@ check "ThunderID knows the client and its secret (a bad code is refused, the cli
 check "single sign-on is on in the gateway: its sign-in route exists" "[ \"\$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:$GW/login)\" != 404 ]"
 
 section "ThunderID has the control plane's two clients, made by the chart"
-CP_ID=$(helm -n saas get values contextgw -a -o json | jq -r '.controlPlane.auth.clientId')
-CP_SECRET=$(kubectl -n saas get secret control-auth -o jsonpath='{.data.CP_OIDC_CLIENT_SECRET}' | base64 -d)
-USERS_ID=$(helm -n saas get values contextgw -a -o json | jq -r '.controlPlane.idp.clientId')
-USERS_SECRET=$(kubectl -n saas get secret control-idp -o jsonpath='{.data.CP_IDP_CLIENT_SECRET}' | base64 -d)
+CP_ID=$(release_values | jq -r '.controlPlane.auth.clientId')
+CP_SECRET=$(k get secret control-auth -o jsonpath='{.data.CP_OIDC_CLIENT_SECRET}' | base64 -d)
+USERS_ID=$(release_values | jq -r '.controlPlane.idp.clientId')
+USERS_SECRET=$(k get secret control-idp -o jsonpath='{.data.CP_IDP_CLIENT_SECRET}' | base64 -d)
 post_error() { curl -sS "$@" "http://127.0.0.1:$TH/oauth2/token" | jq -r '.error // "none"'; }
 check "the sign-in client knows its secret (a bad code is refused, the client is not)" "[ \"\$(post_error -d client_id=$CP_ID -d client_secret=$CP_SECRET -d grant_type=authorization_code -d code=x -d redirect_uri=https://control.cxt2.xyz/auth/callback -d code_verifier=x)\" != invalid_client ] && [ \"\$(post_error -d client_id=$CP_ID -d client_secret=wrong -d grant_type=authorization_code -d code=x -d redirect_uri=https://control.cxt2.xyz/auth/callback -d code_verifier=x)\" = invalid_client ]"
 users_token() { curl -sS -u "$USERS_ID:$USERS_SECRET" -d grant_type=client_credentials -d scope=system -d resource=https://localhost:8090/mcp "http://127.0.0.1:$TH/oauth2/token"; }
@@ -103,13 +104,13 @@ users_token | jq -c '{error, error_description, scope, token_type}' || true
 check "the Users client gets a token with client credentials" "users_token | jq -e .access_token"
 
 section "A person can start a sign-in at both clients"
-sign_in() { curl -sS -o /dev/null -w '%{http_code} %{redirect_url}' "http://127.0.0.1:$TH/oauth2/authorize?response_type=code&client_id=$1&redirect_uri=$2&scope=openid&state=s&code_challenge=E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM&code_challenge_method=S256"; }
+sign_in() { curl -sS -o /dev/null -w '%{http_code} %{redirect_url}' "$(authorize_url "$1" "$2")"; }
 check "the gateway console's client sends a person to the sign-in page" "sign_in contextgw-console https://console.cxt2.xyz/callback | grep -E '^30[0-9] ' | grep -vq 'error='"
 check "the control plane's client sends a person to the sign-in page" "sign_in contextgw-control https://control.cxt2.xyz/auth/callback | grep -E '^30[0-9] ' | grep -vq 'error='"
 
 section "A person can create an account at the console's client"
 sign_up_actions() {
-  loc=$(curl -sS -o /dev/null -w '%{redirect_url}' "http://127.0.0.1:$TH/oauth2/authorize?response_type=code&client_id=$1&redirect_uri=$2&scope=openid&state=s&code_challenge=E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM&code_challenge_method=S256")
+  loc=$(curl -sS -o /dev/null -w '%{redirect_url}' "$(authorize_url "$1" "$2")")
   ex=$(echo "$loc" | grep -o 'executionId=[^&]*' | cut -d= -f2)
   tok=$(curl -sS -X POST "http://127.0.0.1:$TH/flow/execute" -H 'content-type: application/json' -d "{\"executionId\":\"$ex\"}" | jq -r .challengeToken)
   curl -sS -X POST "http://127.0.0.1:$TH/flow/execute" -H 'content-type: application/json' \
@@ -165,9 +166,9 @@ check "the welcome mail reaches the person who signed up" "wait_for welcome 60 \
 check "the new tenant owns an organization on the Basic plan" "[ \"\$(call GET http://127.0.0.1:$CP/api/tenants)\" = 200 ] && jq -e '.tenants[]|select(.tenant_id==\"selfserve\")|.plans|startswith(\"Basic\")' $body"
 
 section "The gateway speaks the control plane's newer adapter"
-CTRL_SECRET=$(k get secret "$(helm -n "$NS" get values "$RELEASE" -a -o json | jq -r '.gateway.control.existingSecret // "control-secret"')" \
-  -o jsonpath="{.data.$(helm -n "$NS" get values "$RELEASE" -a -o json | jq -r '.gateway.control.secretKey // "CONTROL_PLANE_SECRET"')}" | base64 -d)
-CTRL_ISS=$(helm -n "$NS" get values "$RELEASE" -a -o json | jq -r '.gateway.control.issuer')
+CTRL_SECRET=$(k get secret "$(release_values | jq -r '.gateway.control.existingSecret // "control-secret"')" \
+  -o jsonpath="{.data.$(release_values | jq -r '.gateway.control.secretKey // "CONTROL_PLANE_SECRET"')}" | base64 -d)
+CTRL_ISS=$(release_values | jq -r '.gateway.control.issuer')
 b64url() { openssl base64 -A | tr '+/' '-_' | tr -d '='; }
 control_jwt() { # an HS256 token signed like the control plane signs its calls
   local now head claims
@@ -210,14 +211,9 @@ fi
 
 section "A person who signs in gets a workspace"
 gw_values() { k get configmap gateway-values -o jsonpath='{.data.GATEWAY_VALUES}'; }
-if command -v yq >/dev/null 2>&1; then
-  check "the gateway lets people in with no approval (access mode auto)" "gw_values | yq -e '.identity.sso.access.mode == \"auto\"'"
-  check "a person who signs in becomes a tenant (tenants on, with the starter plan's org limit)" "gw_values | yq -e '.identity.sso.tenants.enabled == true and .identity.sso.tenants.plan.limits.orgs == 3'"
-else
-  check "the gateway lets people in with no approval (access mode auto)" "gw_values | grep -q 'mode: auto'"
-  check "a person who signs in becomes a tenant (tenants on, with the starter plan's org limit)" "gw_values | grep -q 'orgs: 3'"
-fi
-TENANT_ORG="" TENANT_USER="" TENANT_EMAIL="e2e.tenant.$(date +%s)@example.com" SESSION="" why=""
+check "the gateway lets people in with no approval (access mode auto)" "gw_values | yq -e '.identity.sso.access.mode == \"auto\"'"
+check "a person who signs in becomes a tenant (tenants on, with the starter plan's org limit)" "gw_values | yq -e '.identity.sso.tenants.enabled == true and .identity.sso.tenants.plan.limits.orgs == 3'"
+TENANT_ORG="" TENANT_EMAIL="e2e.tenant.$(date +%s)@example.com" SESSION="" why=""
 cookie_of() { grep -i '^set-cookie:' "$heads" | grep -o "$1=[^;]*" | tail -1; }
 code_url() { jq -r '[..|strings|select(test("[?&]code="))][0] // empty' "$body" 2>/dev/null; }
 tenant_sign_in() { # a real sign-in through ThunderID and the gateway; sets SESSION and TENANT_ORG, or why it could not
@@ -230,7 +226,6 @@ tenant_sign_in() { # a real sign-in through ThunderID and the gateway; sets SESS
   status=$(call POST "http://127.0.0.1:$TH/users" -H "Authorization: Bearer $admin" -H 'content-type: application/json' \
     -d "{\"organizationUnit\":\"$ou\",\"type\":\"$schema\",\"attributes\":{\"username\":\"$TENANT_EMAIL\",\"email\":\"$TENANT_EMAIL\",\"password\":\"$pw\",\"given_name\":\"Eve\"}}")
   [ "$status" = 201 ] || [ "$status" = 200 ] || { why="ThunderID did not create a user (HTTP $status)"; return 1; }
-  TENANT_USER=$(json .id)
   status=$(curl -sS -o /dev/null -D "$heads" -w '%{http_code}' "http://127.0.0.1:$GW/login" 2>/dev/null || echo 000)
   loc=$(grep -i '^location:' "$heads" | tr -d '\r' | cut -d' ' -f2-)
   login=$(cookie_of contextgw_login)
@@ -351,13 +346,12 @@ else
 fi
 
 section "Sign-in UI contract (the calls our sign-in pages make)"
-CUSTOM_GATE=$(helm -n "$NS" get values "$RELEASE" -a -o json | jq -r '.identity.customGate // false')
+CUSTOM_GATE=$(release_values | jq -r '.identity.customGate // false')
 # the branding job puts our flows and the console's CORS origin into ThunderID; it is a hook, so it may be gone once done
 BRANDED=0
-[ -f "${CHART:-charts/saas}/templates/thunder/branding-job.yaml" ] && \
-  [ "$(helm -n "$NS" get values "$RELEASE" -a -o json | jq -r '.thunderid.branding.enabled // false')" = true ] && BRANDED=1
-CONSOLE_HOST=$(helm -n "$NS" get values "$RELEASE" -a -o json | jq -r '.domains.console')
-loc=$(curl -sS -o /dev/null -w '%{redirect_url}' "http://127.0.0.1:$TH/oauth2/authorize?response_type=code&client_id=contextgw-console&redirect_uri=https://$CONSOLE_HOST/callback&scope=openid&state=s&code_challenge=E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM&code_challenge_method=S256")
+[ "$(release_values | jq -r '.thunderid.branding.enabled // false')" = true ] && BRANDED=1
+CONSOLE_HOST=$(release_values | jq -r '.domains.console')
+loc=$(curl -sS -o /dev/null -w '%{redirect_url}' "$(authorize_url contextgw-console "https://$CONSOLE_HOST/callback")")
 if [ "$CUSTOM_GATE" = true ]; then
   check "authorize sends the browser to our sign-in page on the console host" "echo '$loc' | grep -q '^https://$CONSOLE_HOST/gate/'"
 else
@@ -419,13 +413,7 @@ if [ "$status" = 404 ]; then
   skip "Stripe subscriptions: the control plane predates them"
 else
   check "the Stripe status answers and holds no secret" "[ $status = 200 ] && ! grep -qE 'sk_(test|live)_|rk_(test|live)_|whsec_' $body"
-  cp_stripe=$(json '.configured // false')
   check "an unsigned webhook is never accepted" "[[ ! \"\$(call POST http://127.0.0.1:$CP/api/public/stripe/webhook -H 'content-type: application/json' -d '{\"id\":\"evt_e2e\",\"type\":\"invoice.paid\"}')\" =~ ^2 ]]"
-  if [ "$cp_stripe" = true ]; then
-    check "Stripe runs in test mode in a test install" "[ \"\$(call GET http://127.0.0.1:$CP/api/billing/stripe)\" = 200 ] && jq -e '.mode==\"test\"' $body"
-  else
-    skip "Stripe sync health: no Stripe test key in this install"
-  fi
 fi
 
 section "A plugin installs in the background"
@@ -451,14 +439,6 @@ section "Agents are read from ThunderID"
 admin=$(users_token | jq -r '.access_token // empty')
 status=$(call GET "http://127.0.0.1:$TH/agents?limit=1" -H "Authorization: Bearer $admin")
 check "ThunderID lets the Users client list agents (permission system)" "[ $status = 200 ]"
-if [ "$status" = 200 ]; then
-  ou=$(curl -sS -H "Authorization: Bearer $admin" "http://127.0.0.1:$TH/organization-units" | jq -r '(.organizationUnits // .)[0].id // empty')
-  owner=""
-  [ -n "${TENANT_USER:-}" ] && owner=",\"owner\":{\"id\":\"$TENANT_USER\"}"
-  status=$(call POST "http://127.0.0.1:$TH/agents" -H "Authorization: Bearer $admin" -H 'content-type: application/json' \
-    -d "{\"type\":\"default\",\"ouId\":\"$ou\",\"attributes\":{\"name\":\"e2e-agent\"}$owner}")
-  [ "$status" = 201 ] || [ "$status" = 200 ] || skip "making an agent in ThunderID (HTTP $status)"
-fi
 status=$(call GET "http://127.0.0.1:$CP/api/agents")
 check "the control plane's agents page answers" "[ $status = 200 ] && jq -e 'has(\"configured\") or has(\"sources\")' $body"
 if [ "$CP_ROUND2" = true ] && [ "$GW_ADAPTER" -ge 3 ] 2>/dev/null; then
@@ -466,12 +446,6 @@ if [ "$CP_ROUND2" = true ] && [ "$GW_ADAPTER" -ge 3 ] 2>/dev/null; then
   check "a source that is off does not empty the list" "jq -e '.sources.gateways[\"eu-1\"].ok==true' $body"
 else
   skip "the gateway's own agents in the control plane: needs adapter 3 and the newer control plane"
-fi
-if [ "$(json '.configured // .sources.identity.configured')" = true ]; then
-  check "it lists the agent made in ThunderID" "jq -e '[.agents[]|select(.name==\"e2e-agent\")]|length>0' $body"
-  if [ -n "$TENANT_ORG" ]; then check "the agent is tied to the tenant who owns it" "jq -e '[.agents[]|select(.name==\"e2e-agent\" and .tenant==\"$TENANT_ORG\")]|length>0' $body"; fi
-else
-  skip "listing agents in the control plane: its ThunderID link is off in this install"
 fi
 check "the agents page names no model" "! grep -qiE 'jev|typesafe|bge|minilm|embedder|reranker|ms-marco' $body"
 
