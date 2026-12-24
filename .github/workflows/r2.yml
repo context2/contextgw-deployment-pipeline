@@ -1,6 +1,6 @@
 name: r2
-# R2 mode on a fresh K3s cluster: every volume is a prefix in one bucket, mounted with GeeseFS by the S3 CSI driver.
-# MinIO, built from its last source release, stands in for R2 on this VM; the driver, the mounts and PostgreSQL are the real ones.
+# R2 mode on a fresh K3s cluster, as deployed: the gateway, OpenObserve and ThunderID volumes are prefixes in one bucket, mounted with
+# GeeseFS by the S3 CSI driver; PostgreSQL stays on the local disk. MinIO, built from its last source release, stands in for R2 on this VM.
 on:
   pull_request:
     paths: ["charts/**", "scripts/**", "ci/**", ".github/workflows/r2.yml", "versions.env"]
@@ -89,7 +89,7 @@ jobs:
           grep -q 'r2: {enabled: true' "$RUNNER_TEMP/secrets-values.yaml"
           helm dependency build charts/saas
           start=$(date +%s)
-          helm upgrade --install contextgw charts/saas -n saas -f ci/values-k3s.yaml -f "$RUNNER_TEMP/secrets-values.yaml" --set storage.r2.postgres=true --wait --timeout 30m
+          helm upgrade --install contextgw charts/saas -n saas -f ci/values-k3s.yaml -f "$RUNNER_TEMP/secrets-values.yaml" --wait --timeout 30m
           echo "install took $(( $(date +%s) - start ))s" | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Check
         run: scripts/r2-check.sh saas first | tee -a "$RUNNER_TEMP/check.txt"; exit "${PIPESTATUS[0]}"
@@ -102,11 +102,8 @@ jobs:
           scripts/r2-check.sh saas again | tee -a "$RUNNER_TEMP/check.txt"; exit "${PIPESTATUS[0]}"
       - name: Upgrade in place and check again
         run: |
-          helm upgrade contextgw charts/saas -n saas -f ci/values-k3s.yaml -f "$RUNNER_TEMP/secrets-values.yaml" --set storage.r2.postgres=true --set-string gateway.podAnnotations.rev=2 --wait --timeout 15m
+          helm upgrade contextgw charts/saas -n saas -f ci/values-k3s.yaml -f "$RUNNER_TEMP/secrets-values.yaml" --set-string gateway.podAnnotations.rev=2 --wait --timeout 15m
           scripts/r2-check.sh saas again | tee -a "$RUNNER_TEMP/check.txt"; exit "${PIPESTATUS[0]}"
-      - name: Measure PostgreSQL on the bucket against the node's disk
-        run: |
-          { echo '```'; scripts/r2-bench.sh saas; echo '```'; } | tee -a "$GITHUB_STEP_SUMMARY"
       - name: The checks in the summary
         if: always()
         run: '[ ! -f "$RUNNER_TEMP/check.txt" ] || { echo "\`\`\`"; cat "$RUNNER_TEMP/check.txt"; echo "\`\`\`"; } >> "$GITHUB_STEP_SUMMARY"'

@@ -4,11 +4,8 @@
 # usage: scripts/k3s-check.sh [namespace]
 set -uo pipefail
 NS=${1:-saas}
-pass=0 fail=0
-ok()  { pass=$((pass + 1)); printf '  ok    %s\n' "$1"; }
-bad() { fail=$((fail + 1)); printf '  FAIL  %s\n' "$1"; }
-check() { if eval "$2" >/dev/null 2>&1; then ok "$1"; else bad "$1: $2"; fi; }
-section() { printf '\n== %s\n' "$1"; }
+# shellcheck source=scripts/lib/checks.sh
+. "$(dirname "$0")/lib/checks.sh"
 k() { kubectl -n "$NS" "$@"; }
 wait_for() { for _ in $(seq 1 "$(($2 / 3))"); do eval "$3" >/dev/null 2>&1 && return 0; sleep 3; done; return 1; }
 # a request to a public name, sent to this node: what Traefik does with a Host header
