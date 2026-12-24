@@ -448,7 +448,7 @@ if [ "$SK_GW" = true ]; then
   status=$(skc "$BASIC_TOKEN" GET /skills)
   check "a Basic organization is refused on the console route with the plan text" "{ [ $status = 402 ] || [ $status = 403 ]; } && grep -qF '$SK_PLAN' $body"
   mcp "$BASIC_TOKEN" list_skills '{}' >/dev/null
-  check "a Basic organization is refused over MCP with exactly the plan text" "[ \"\$(mcp_text)\" = '$SK_PLAN' ]"
+  check "a Basic organization is refused over MCP with exactly the plan text" "mcp_text | jq -e --arg t '$SK_PLAN' '.detail == \$t'"
 
   mdgood=$(skill_md e2e-pdf-forms "Fill PDF forms from structured data. Use when a user sends a form." "Read the form, then fill each field.")
   status=$(skc "$STD_TOKEN" POST /skills -d "$(skill_body e2e-pdf-forms "$mdgood")")
