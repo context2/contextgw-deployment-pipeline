@@ -1,6 +1,6 @@
 # What scripts/deploy-secrets.sh writes when the R2 secrets are set, for rendering the chart in R2 mode
 storage:
-  r2: {enabled: true, postgres: true, bucket: contextgw}
+  r2: {enabled: true, bucket: contextgw}
 gateway:
   persistence: {accessMode: ReadWriteMany, size: 3Gi}
 openobserve:

@@ -1,3 +1,4 @@
+{{- /* Scales the gateway on CPU */ -}}
 {{- if .Values.gateway.autoscaling.enabled }}
 apiVersion: autoscaling/v2
 kind: HorizontalPodAutoscaler

@@ -1,3 +1,4 @@
+{{- /* The gateway's data volume, kept when the release is removed */ -}}
 {{- if and .Values.gateway.persistence.enabled (not .Values.gateway.persistence.existingClaim) }}
 apiVersion: v1
 kind: PersistentVolumeClaim

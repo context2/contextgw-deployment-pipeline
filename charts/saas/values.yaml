@@ -1,116 +1,104 @@
-# The public names the ingresses (managed outside this chart) route to the ClusterIP services
+# ---- Public names, storage and ingress ----
+
+# The public names: each gets an Ingress, and the sign-in clients and links are built from them
 domains:
   thunderid: thunder.cxt2.xyz
   obs: obs.cxt2.xyz
   console: console.cxt2.xyz
   control: control.cxt2.xyz
 
-# Where the data lives. The default is a K3s cluster: its local-path provisioner makes the volumes.
-# For a cluster with no provisioner, mode static makes the StorageClass and the volumes on one node (storage.node).
+# Where the data lives
 storage:
-  # dynamic: the cluster's own provisioner makes the volumes; className is its class (K3s: local-path).
-  # static: a StorageClass and a PersistentVolume for each thing that keeps data, on one node.
+  # dynamic: the cluster's provisioner makes the volumes (K3s: local-path); static: a StorageClass and one PersistentVolume each, on storage.node
   mode: dynamic
-  createClass: true
+  createClass: true           # static only: make the StorageClass className
   className: local-path
-  node: ""                    # the Kubernetes node name that holds the data
+  node: ""                    # static only: the Kubernetes node name that holds the data
   basePath: /var/lib/contextgw
   postgres: {size: 20Gi}
   gateway: {size: 10Gi}
   openobserve: {size: 20Gi}
   thunder: {size: 16Mi}       # each of the two small volumes ThunderID keeps its keys and secrets on
-  prepare: true               # make the directories first; turn off when they already exist
-  # r2: every volume is a fixed prefix in one bucket, mounted by the S3 CSI driver that scripts/bootstrap-cluster.sh installs.
-  # The prefixes are gateway/, openobserve/, thunder/certs/ and thunder/secrets/ (and postgres/ with r2.postgres). Set by scripts/deploy-secrets.sh.
-  # postgres: false keeps PostgreSQL on the node's local disk (fast, safe for a database); true puts it in the bucket too, which is slow.
+  prepare: true               # static only: make the directories first; turn off when they already exist
+  # r2: the gateway, OpenObserve and ThunderID volumes are prefixes in one bucket (S3 CSI driver); PostgreSQL stays on the local disk. Set by scripts/deploy-secrets.sh.
   r2:
     enabled: false
-    postgres: false
     bucket: contextgw
     className: r2-static      # the class on the volumes and their claims; no StorageClass of this name is needed
     secret: {name: csi-s3-secret, namespace: kube-system}
     options: "--memory-limit 512 --list-type 2"   # GeeseFS options for every volume; owner and modes are added per volume
 
-# One Ingress for each public name, with a certificate from cert-manager (scripts/bootstrap-cluster.sh makes the issuer).
-# Set enabled to false on a cluster that manages its own ingresses.
+# One Ingress per public name, with a cert-manager certificate (scripts/bootstrap-cluster.sh makes the issuer); false when the cluster manages its own
 ingress:
   enabled: true
   className: traefik
   clusterIssuer: letsencrypt
 
-# How people sign in and sign up. ThunderID holds the accounts in every case; these settings change only the pages they see.
-identity:
-  # false: ThunderID's own sign-in pages (the stock Gate at thunder.<domain>/gate), branded with our theme and logo.
-  # true: our own sign-in, sign-up and recovery pages at console.<domain>/gate. ThunderID sends every sign-in there, its own
-  # admin console included. Set thunderid.configuration.gateClient to the console host with it (the chart refuses a mismatch):
-  #   thunderid: {configuration: {gateClient: {scheme: https, hostname: console.cxt2.xyz, port: 443, path: /gate}}}
-  # Turning it back to false is the rollback; ThunderID restarts either way.
-  customGate: false
-  # true routes ThunderID's sign-in calls (/flow/execute, /flow/meta, /oauth2/auth/callback, /i18n) on the console host too,
-  # so the pages call their own origin. Only needed when ThunderID's CORS setting does not work in a browser.
-  sameOriginFlow: false
-  # the Terms and Privacy links on the sign-up page; both pages must exist
-  termsUrl: https://cxt2.xyz/terms
-  privacyUrl: https://cxt2.xyz/privacy
-  # ask a new account for the code mailed to it; needs ThunderID's mail connection, which the branding job makes from the resend Secret
-  verifyEmail: false
+# ---- Sign-in ----
 
-# Made once and kept on upgrade; give your own Secrets to replace them
+# The pages people see when they sign in and sign up; ThunderID holds the accounts either way
+identity:
+  # true: our own pages at console.<domain>/gate (needs thunderid.configuration.gateClient on the console host, https, 443, /gate); false: ThunderID's branded Gate
+  customGate: false
+  # true: ThunderID's sign-in calls (/flow/execute, /flow/meta, /oauth2/auth/callback, /i18n) also route on the console host, for when CORS does not work
+  sameOriginFlow: false
+  termsUrl: https://cxt2.xyz/terms        # the Terms link on the sign-up page
+  privacyUrl: https://cxt2.xyz/privacy    # the Privacy link on the sign-up page
+
+# Secrets the chart makes once and keeps on upgrade; name your own to replace them
 secrets:
   existingDbSecret: ""
   existingControlSecret: ""
 
-# Registers the gateway with the control plane once, after the install. Only for a control plane with sign-in off (testing).
-# The gateway of this release is registered in the control plane when it starts, and connects by itself.
+# The gateway of this release, which the control plane registers when it starts
 bootstrap:
   registerGateway: true
   gatewayId: main
   gatewayName: Context Gateway
   region: ""
 
-# The gateway
+# ---- The gateway ----
+
 gateway:
   image: {repository: ghcr.io/context2/cxt2/gateway, tag: "0.14.1", pullPolicy: IfNotPresent}
   imagePullSecrets: []
-  replicaCount: 1
+  replicaCount: 1             # only when autoscaling is off
   autoscaling: {enabled: true, minReplicas: 1, maxReplicas: 4, targetCPUUtilizationPercentage: 70}
   podDisruptionBudget: {enabled: true, maxUnavailable: 1}
   service: {port: 8080}
-  database: {existingSecret: database, key: gateway-dsn, dsn: ""}
-  # People sign in to the console with ThunderID. The chart makes the client (its secret is generated) in ThunderID and sets it here.
-  # access.mode auto: a person who signs in is let in with no approval; `cx link` still signs the operator in.
+  database: {existingSecret: database, key: gateway-dsn}
+  # console sign-in with ThunderID (the chart makes the client); access mode auto lets a person in with no approval
   sso: {enabled: true, clientId: contextgw-console, access: {mode: auto}}
-  # A person who signs in becomes a tenant: their own workspace (an organization) on the starter plan until the control plane adopts it.
-  # Set enabled to false for a deployment where every person shares the organizations an admin made.
+  # a person who signs in becomes a tenant with their own workspace on the starter plan; false: everyone shares the admin's organizations
   tenants:
     enabled: true
-    # the starter plan, the same as the control plane's free plan; orgs is how many organizations a tenant may have, its own included
+    # the starter plan, the same as the control plane's free plan; orgs counts the tenant's own workspace
     plan:
       id: free
       name: Free
       limits: {orgs: 3, spaces: 1, tokens: 3, documents: 200, requests_per_minute: 30, searches_per_day: 200, context_tokens_per_day: 50000, intelligence_calls_per_day: 0}
       features: {intelligence: false, memory: true, connectors: [files]}
-  # The console is served at the root of its host: https://console.cxt2.xyz/. Set /console to keep the old path.
-  console: {base: /}
-  control: {enabled: true, issuer: control.cxt2.xyz, existingSecret: control-secret, secretKey: CONTROL_PLANE_SECRET, secret: "", consoleHost: console.cxt2.xyz}
+  console: {base: /}          # the console's path on its host
+  control: {enabled: true, issuer: control.cxt2.xyz, existingSecret: control-secret, secretKey: CONTROL_PLANE_SECRET, consoleHost: console.cxt2.xyz}
   valkey: {url: "redis://valkey:6379"}
-  # The gateway's own settings for the SaaS; they are merged over the gateway's defaults
+  # the gateway's own settings, merged over its defaults
   config:
     console: {allow_install: true}   # the control plane installs, updates and removes modules through the gateway
     pipeline: {startup_sync: background}
-    expose: {docs: false, discovery: false}   # a managed deployment publishes no API document and no discovery document
+    expose: {docs: false, discovery: false}   # no API document and no discovery document
   persistence: {enabled: true, existingClaim: "", storageClass: "", size: 10Gi, accessMode: ReadWriteOnce}
   resources:
     requests: {cpu: 200m, memory: 768Mi}
     limits: {cpu: "2", memory: 3Gi}
   extraEnv: []
-  extraEnvFrom: []   # names of Secrets whose keys become environment variables, e.g. an API key a setting reads with env:NAME
+  extraEnvFrom: []   # names of Secrets whose keys become environment variables (a setting reads one with env:NAME)
   podAnnotations: {}
   nodeSelector: {}
   tolerations: []
   affinity: {}
 
-# The control plane. The deploy turns it off until its sign-in (a ThunderID client) is set, so it is never open without one.
+# ---- The control plane ----
+
 controlPlane:
   enabled: true
   image: {repository: ghcr.io/context2/cxt2/control, tag: "0.5.6", pullPolicy: IfNotPresent}
@@ -120,24 +108,18 @@ controlPlane:
   baseUrl: https://control.cxt2.xyz
   issuer: control.cxt2.xyz
   pollSeconds: 60   # how often it reads each gateway; a tenant who signed in is adopted on the next read
-  # Self-serve sign-up: anyone can create a tenant on the gateway of this release (Basic plan, a welcome mail). Set signup to false to close it.
-  signup: true
-  signupGateway: ""   # the gateway new tenants land on; empty means this release's own gateway
-  # no database setting of its own: it uses gateway.database, so the gateway and the control plane always share one DSN
-  # ThunderID makes the control plane's two clients when it is first set up; their secrets are generated into the Secrets
-  # control-auth and control-idp. The first person to sign in becomes the admin (firstAdmin), unless a group is set up.
+  signup: true        # self-serve sign-up: anyone can create a tenant on signupGateway
+  signupGateway: ""   # empty: this release's own gateway
+  # its database is gateway.database, so both always share one DSN
+  # autoClients: the chart makes its two ThunderID clients, with secrets in control-auth and control-idp; the first person to sign in becomes the admin
   autoClients: true
-  auth: {disabled: false, issuer: "https://thunder.cxt2.xyz", clientId: contextgw-control, existingSecret: control-auth, firstAdmin: true, firstAdminEmail: "admin@example.com", clientSecret: "", sessionSecret: "", adminGroup: cp-admin, viewerGroup: cp-viewer}
-  idp: {url: "http://thunderid:8090", resource: "https://localhost:8090/mcp", agentOu: "01900000-0000-7000-8000-000000000001", clientId: contextgw-control-users, existingSecret: control-idp, clientSecret: ""}
-  # Stripe: a Secret with CP_STRIPE_KEY (a test or live secret key) and, optionally, CP_STRIPE_WEBHOOK_SECRET. Without the
-  # webhook secret the control plane registers its own webhook at baseUrl + /api/public/stripe/webhook and keeps its secret
-  # sealed in its state. Without the Secret there is no billing: plans still work and stay as an operator sets them.
+  auth: {disabled: false, issuer: "https://thunder.cxt2.xyz", clientId: contextgw-control, existingSecret: control-auth, firstAdmin: true, firstAdminEmail: "admin@example.com", adminGroup: cp-admin, viewerGroup: cp-viewer}
+  idp: {url: "http://thunderid:8090", resource: "https://localhost:8090/mcp", agentOu: "01900000-0000-7000-8000-000000000001", clientId: contextgw-control-users, existingSecret: control-idp}
+  # Stripe: a Secret with CP_STRIPE_KEY and optionally CP_STRIPE_WEBHOOK_SECRET (else it registers its own webhook); none means no billing
   stripe: {existingSecret: ""}
-  # The customer portal at baseUrl/account: a person who is not an operator sees their own organizations, plans, billing and
-  # invoices there instead of a refusal. false turns it off and such a person is refused, as before.
-  portal: true
-  encryption: {existingSecret: ""}
-  # Mail goes out over Resend. Make a Secret with RESEND_API_KEY and name it here (the deploy workflow does).
+  portal: true   # the customer portal at baseUrl/account; false refuses a person who is not an operator
+  encryption: {existingSecret: ""}   # a Secret with CP_SECRET_KEY, the Fernet key for the gateways' secrets at rest
+  # mail over Resend: a Secret with RESEND_API_KEY (the deploy makes it)
   mail:
     existingSecret: ""
     host: smtp.resend.com       # only for transport smtp
@@ -157,7 +139,9 @@ controlPlane:
   tolerations: []
   affinity: {}
 
-# OpenObserve: where the gateway's traces, audit events and metrics go. It is also a ClusterIP; point an ingress at it to read them.
+# ---- Services inside the cluster ----
+
+# OpenObserve: the gateway's traces, audit events and metrics
 openobserve:
   enabled: true
   image: {repository: openobserve/openobserve, tag: v1.2.0, pullPolicy: IfNotPresent}
@@ -169,7 +153,7 @@ openobserve:
   nodeSelector: {}
   tolerations: []
 
-# PostgreSQL with pgvector: one database for the gateway and the control plane (the control plane adds its tables), one set for ThunderID
+# PostgreSQL with pgvector: one database for the gateway and the control plane, four for ThunderID
 postgres:
   image: {repository: pgvector/pgvector, tag: pg17, pullPolicy: IfNotPresent}
   auth: {existingSecret: database}
@@ -182,7 +166,7 @@ postgres:
   nodeSelector: {}
   tolerations: []
 
-# One small Valkey that every gateway replica shares for rate limits and cached results
+# Valkey, shared by every gateway replica for rate limits and cached results
 valkey:
   image: {repository: valkey/valkey, tag: 9.2-alpine, pullPolicy: IfNotPresent}
   maxmemory: 64mb
@@ -190,7 +174,9 @@ valkey:
     requests: {cpu: 10m, memory: 32Mi}
     limits: {cpu: 250m, memory: 96Mi}
 
-# ThunderID, with its own chart. TLS ends at the ingress, so the pod speaks plain HTTP; PostgreSQL holds its four databases.
+# ---- ThunderID (its own chart) ----
+
+# TLS ends at the ingress, so the pod speaks plain HTTP; PostgreSQL holds its four databases
 thunderid:
   fullnameOverride: thunderid
   deployment:
@@ -207,13 +193,10 @@ thunderid:
   persistence: {enabled: false}
   certs: {persistence: {storageClass: local-path, size: 16Mi}}
   secrets: {persistence: {storageClass: local-path, size: 16Mi}}
-  # The branding job (after each install and upgrade) puts our theme, layout, sign-in, sign-up and recovery flows, the console's
-  # CORS origin and the mail connection into ThunderID through its API, and points the two console apps at them. It changes no
-  # account. Off until chart 0.4.0 turns it on; it needs controlPlane.autoClients and controlPlane.idp.url.
-  # image is a full reference (repository:tag) or {repository, tag, pullPolicy}; empty means the gateway's image.
+  # the branding job (after each install and upgrade) puts our theme, flows, CORS origin and mail sender into ThunderID; needs controlPlane.autoClients
   branding:
     enabled: true
-    image: ""
+    image: ""   # "repository:tag" or {repository, tag, pullPolicy}; empty: the gateway's image
   bootstrap:
     configMap: {name: thunderid-bootstrap-gateway, files: [20-gateway-console.yaml, 30-control-plane.yaml, 31-control-plane-users.yaml, 32-control-plane-users-role.yaml]}
   configuration:

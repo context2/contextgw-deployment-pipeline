@@ -5,7 +5,6 @@ storage:
   node: saas-control-plane
 ingress: {enabled: false}
 thunderid:
-  branding: {enabled: true}   # the test checks the sign-in contract against the branded ThunderID
   certs: {persistence: {storageClass: local-storage}}
   secrets: {persistence: {storageClass: local-storage}}
 openobserve:

@@ -1,3 +1,4 @@
+{{- /* Keeps gateway pods up during node maintenance */ -}}
 {{- if .Values.gateway.podDisruptionBudget.enabled }}
 apiVersion: policy/v1
 kind: PodDisruptionBudget

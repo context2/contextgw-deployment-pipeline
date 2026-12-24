@@ -1,3 +1,4 @@
+{{- /* The gateway and its console; a change of its settings rolls the pods (checksum/values) */ -}}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -36,7 +37,7 @@ spec:
         seccompProfile: {type: RuntimeDefault}
       containers:
         - name: contextgw
-          image: "{{ .Values.gateway.image.repository }}:{{ default .Chart.AppVersion .Values.gateway.image.tag }}"
+          image: {{ include "gateway.image" . | quote }}
           imagePullPolicy: {{ .Values.gateway.image.pullPolicy }}
           ports:
             - {name: http, containerPort: 8080}

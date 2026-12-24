@@ -1,3 +1,4 @@
+{{- /* One Ingress per public name, each with its own certificate Secret <name>-tls */ -}}
 {{- if .Values.ingress.enabled }}
 {{- $hosts := list
   (dict "name" "console" "host" .Values.domains.console "service" (include "gateway.fullname" .) "port" .Values.gateway.service.port)
@@ -26,7 +27,7 @@ spec:
     - host: {{ $h.host }}
       http:
         paths:
-          {{- if and (eq $h.name "console") (dig "sameOriginFlow" false ($.Values.identity | default dict)) }}
+          {{- if and (eq $h.name "console") $.Values.identity.sameOriginFlow }}
           # ThunderID's sign-in calls on the console's own origin, for our sign-in pages (identity.sameOriginFlow)
           - {path: /flow/execute, pathType: Exact, backend: {service: {name: thunderid, port: {number: 8090}}}}
           - {path: /flow/meta, pathType: Prefix, backend: {service: {name: thunderid, port: {number: 8090}}}}

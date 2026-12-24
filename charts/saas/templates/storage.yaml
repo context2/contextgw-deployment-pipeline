@@ -1,3 +1,4 @@
+{{- /* The volumes when the cluster has no provisioner for them: static (local disk on one node) or R2 (prefixes in a bucket) */ -}}
 {{- $s := .Values.storage }}
 {{- $ns := .Release.Namespace }}
 {{- if eq $s.mode "static" }}
@@ -85,6 +86,7 @@ spec:
 {{- end }}
 {{- end }}
 {{- if $s.r2.enabled }}
+{{- /* R2: the gateway, OpenObserve and ThunderID volumes; PostgreSQL keeps its claim on the local disk */ -}}
 {{- $r := $s.r2 }}
 {{- if eq $s.mode "static" }}
 {{- fail "storage.r2.enabled and storage.mode static both place the volumes; use one" }}
@@ -97,13 +99,8 @@ spec:
 {{- if $.Values.thunderid.deployment.securityContext.enableFsGroup }}
 {{- fail "with storage.r2 set thunderid.deployment.securityContext.enableFsGroup to false: the R2 mounts carry their owner" }}
 {{- end }}
-{{- $pg := lookup "v1" "PersistentVolumeClaim" $ns "data-postgres-0" }}
-{{- if and $r.postgres $pg (ne (default "" $pg.spec.storageClassName) $r.className) }}
-{{- fail (printf "this release keeps its data on %s; R2 needs a fresh install, the data is not copied: uninstall, delete the PVCs in %s, install again" (default "the default class" $pg.spec.storageClassName) $ns) }}
-{{- end }}
 {{- $gw := $.Values.gateway.persistence }}
 {{- $volumes := list
-  (dict "name" "postgres" "size" $.Values.postgres.persistence.size "claim" "data-postgres-0" "uid" 999 "access" "ReadWriteOnce" "on" $r.postgres)
   (dict "name" "gateway" "size" $gw.size "claim" "gateway-data" "uid" 10001 "access" $gw.accessMode "on" (and $gw.enabled (not $gw.existingClaim)))
   (dict "name" "openobserve" "size" $.Values.openobserve.persistence.size "claim" "data-openobserve-0" "uid" 10001 "access" "ReadWriteOnce" "on" $.Values.openobserve.enabled)
   (dict "name" "thunder-certs" "prefix" "thunder/certs" "size" $.Values.thunderid.certs.persistence.size "claim" "thunderid-certs-pvc" "uid" 10001 "access" "ReadWriteOnce" "on" true)
