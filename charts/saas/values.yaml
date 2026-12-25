@@ -60,7 +60,7 @@ bootstrap:
 # ---- The gateway ----
 
 gateway:
-  image: {repository: ghcr.io/context2/cxt2/gateway, tag: "0.17.1", pullPolicy: IfNotPresent}
+  image: {repository: ghcr.io/context2/cxt2/gateway, tag: "0.19.0", pullPolicy: IfNotPresent}
   imagePullSecrets: []
   replicaCount: 1             # only when autoscaling is off
   autoscaling: {enabled: true, minReplicas: 1, maxReplicas: 4, targetCPUUtilizationPercentage: 70}
@@ -101,7 +101,7 @@ gateway:
 
 controlPlane:
   enabled: true
-  image: {repository: ghcr.io/context2/cxt2/control, tag: "0.8.3", pullPolicy: IfNotPresent}
+  image: {repository: ghcr.io/context2/cxt2/control, tag: "0.8.4", pullPolicy: IfNotPresent}
   imagePullSecrets: []
   replicaCount: 1
   service: {port: 8200}
