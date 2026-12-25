@@ -21,6 +21,17 @@ spec:
         {{- with .Values.gateway.podAnnotations }}{{ toYaml . | nindent 8 }}{{- end }}
     spec:
       serviceAccountName: {{ include "gateway.fullname" . }}
+      terminationGracePeriodSeconds: {{ .Values.gateway.terminationGracePeriodSeconds }}
+      {{- with .Values.gateway.priorityClassName }}
+      priorityClassName: {{ . | quote }}
+      {{- end }}
+      # replicas on different nodes when there are several; one node takes them all
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels: {{- include "gateway.selector" . | nindent 14 }}
       automountServiceAccountToken: false
       enableServiceLinks: false
       {{- with .Values.gateway.imagePullSecrets }}
@@ -72,21 +83,27 @@ spec:
             - {name: VALKEY_URL, value: {{ .Values.gateway.valkey.url | quote }}}
             {{- end }}
             {{- with .Values.gateway.extraEnv }}{{ toYaml . | nindent 12 }}{{- end }}
-          # The first start downloads the default models, so allow ten minutes before giving up
+          # The first start downloads the default models, so allow ten minutes; a short period serves as soon as it listens
           startupProbe:
             httpGet: {path: /cx/v1/health/live, port: http}
-            periodSeconds: 5
+            periodSeconds: 2
             timeoutSeconds: 5
-            failureThreshold: 120
+            failureThreshold: 300
+          # ready takes up to about 3 s on the bucket's storage: a slow minute does not take the only pod out of service
           readinessProbe:
             httpGet: {path: /cx/v1/health/ready, port: http}
             periodSeconds: 10
-            timeoutSeconds: 5
+            timeoutSeconds: 10
+            failureThreshold: 6
+          # a restart costs minutes, so only two minutes without an answer restarts it
           livenessProbe:
             httpGet: {path: /cx/v1/health/live, port: http}
             periodSeconds: 20
-            timeoutSeconds: 5
-            failureThreshold: 3
+            timeoutSeconds: 10
+            failureThreshold: 6
+          lifecycle:
+            preStop:
+              exec: {command: [sleep, {{ .Values.gateway.preStopSeconds | quote }}]}
           resources: {{- toYaml .Values.gateway.resources | nindent 12 }}
           securityContext:
             allowPrivilegeEscalation: false

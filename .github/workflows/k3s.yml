@@ -73,6 +73,8 @@ jobs:
         run: helm upgrade contextgw charts/saas -n saas -f ci/values-k3s.yaml -f "$RUNNER_TEMP/secrets-values.yaml" --set-string gateway.podAnnotations.rev=2 --atomic --wait --timeout 15m
       - name: Check again
         run: scripts/k3s-check.sh saas
+      - name: Delete the gateway pod and check that it serves again within five minutes
+        run: scripts/resilience.sh saas 300
       - name: What the cluster looks like when something failed
         if: failure()
         run: |

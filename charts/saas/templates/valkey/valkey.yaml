@@ -40,9 +40,11 @@ spec:
           readinessProbe:
             exec: {command: [valkey-cli, ping]}
             periodSeconds: 5
+            timeoutSeconds: 3
           livenessProbe:
             exec: {command: [valkey-cli, ping]}
             periodSeconds: 20
+            timeoutSeconds: 3
           resources: {{- toYaml .Values.valkey.resources | nindent 12 }}
           securityContext:
             allowPrivilegeEscalation: false

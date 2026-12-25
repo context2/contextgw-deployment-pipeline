@@ -63,8 +63,13 @@ gateway:
   image: {repository: ghcr.io/context2/cxt2/gateway, tag: "0.19.0", pullPolicy: IfNotPresent}
   imagePullSecrets: []
   replicaCount: 1             # only when autoscaling is off
-  autoscaling: {enabled: true, minReplicas: 1, maxReplicas: 4, targetCPUUtilizationPercentage: 70}
+  # off: tokens, users and the audit chain are files on /data with one writer, so a second replica is not safe yet
+  autoscaling: {enabled: false, minReplicas: 1, maxReplicas: 4, targetCPUUtilizationPercentage: 70}
+  # one replica: a drain still evicts it, since minAvailable 1 would block the drain of a single node
   podDisruptionBudget: {enabled: true, maxUnavailable: 1}
+  terminationGracePeriodSeconds: 45   # the preStop pause, then in-flight requests finish
+  preStopSeconds: 10          # keeps serving until the Service has dropped the pod
+  priorityClassName: ""
   service: {port: 8080}
   database: {existingSecret: database, key: gateway-dsn}
   # console sign-in with ThunderID (the chart makes the client); access mode auto lets a person in with no approval
@@ -182,6 +187,7 @@ thunderid:
   deployment:
     replicaCount: 1
     image: {pullPolicy: IfNotPresent}
+    livenessProbe: {periodSeconds: 20}   # its timeout is fixed at 1 s: a restart takes a minute of slow answers, not 30 s
     resources:
       requests: {cpu: 50m, memory: 64Mi}
       limits: {cpu: "1", memory: 256Mi}
