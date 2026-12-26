@@ -26,9 +26,14 @@ jobs:
           helm lint charts/saas -f ci/values-k3s.yaml -f ci/values-r2.yaml
       - name: Rendered manifests are valid Kubernetes
         run: |
+          mkdir -p "$RUNNER_TEMP/kubeconform"
           for values in "--set controlPlane.auth.disabled=true" "--set controlPlane.enabled=false" "-f ci/values-e2e.yaml" "-f ci/values-k3s.yaml" "-f ci/values-r2.yaml"; do
-            helm template contextgw charts/saas -n saas $values \
-              | kubeconform -strict -ignore-missing-schemas -summary -kubernetes-version 1.31.0
+            helm template contextgw charts/saas -n saas $values > "$RUNNER_TEMP/rendered.yaml"
+            for attempt in 1 2 3 4; do
+              kubeconform -strict -ignore-missing-schemas -summary -kubernetes-version 1.31.0 -cache "$RUNNER_TEMP/kubeconform" "$RUNNER_TEMP/rendered.yaml" && break
+              [ "$attempt" = 4 ] && exit 1
+              echo "schema download failed, retrying"; sleep $((attempt * 10))
+            done
           done
       - name: Every service is a ClusterIP, and the defaults make an Ingress for each public name
         run: |
@@ -56,6 +61,7 @@ jobs:
           [ "$(echo "$out" | grep -c '^kind: Ingress$')" = 3 ]
       - name: A person who signs in becomes a tenant, with no approval and the starter plan
         run: |
+          mkdir -p "$RUNNER_TEMP/kubeconform"
           for values in "--set controlPlane.auth.disabled=true" "-f ci/values-e2e.yaml" "-f ci/values-k3s.yaml" "-f ci/values-k3s.yaml -f ci/values-r2.yaml"; do
             cfg=$(helm template contextgw charts/saas -n saas $values -s templates/gateway/configmap.yaml | yq '.data.GATEWAY_VALUES')
             echo "$cfg" | yq -e '.identity.sso.access.mode == "auto" and .identity.sso.tenants.enabled == true and .identity.sso.tenants.plan.id == "free" and .identity.sso.tenants.plan.limits.orgs == 3'
