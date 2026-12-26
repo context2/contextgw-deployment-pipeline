@@ -25,32 +25,7 @@
 
 **2. Secrets and variables**
 
-In Settings, Environments, make an environment named `production` and add these.
-
-| Secret | What |
-|---|---|
-| `KUBE_CONFIG` | Required. Kubeconfig, base64 |
-| `GOOGLE_WEBHOOK` | Required. Chat space for the logins |
-| `RESEND_API_KEY` | Required. Resend API key |
-| `CP_SECRET_KEY` | Required. Fernet key |
-| `DB_DSN` | PostgreSQL DSN, see above |
-| `STRIPE_SECRET_KEY` | Stripe subscriptions and invoices (test key first) |
-| `STRIPE_WEBHOOK_SECRET` | Optional: only for a webhook made by hand |
-| `TYPESAFE_API_KEY` | The gateway's AI provider key |
-| `THUNDER_ADMIN_PASSWORD` | ThunderID admin password |
-| `GHCR_PULL_TOKEN` | Private image pulls |
-
-| Variable | What |
-|---|---|
-| `LETSENCRYPT_EMAIL` | Required. Certificate account |
-| `MAIL_FROM` | Required. Verified sender |
-| `DOMAIN_CONSOLE`, `DOMAIN_CONTROL`, `DOMAIN_THUNDERID`, `DOMAIN_OBS` | Other public names |
-
-Make the Fernet key with:
-
-```bash
-python3 -c "from cryptography.fernet import Fernet;print(Fernet.generate_key().decode())"
-```
+In Settings, Environments, make an environment named `production`. Required secrets: `KUBE_CONFIG` (kubeconfig, base64), `GOOGLE_WEBHOOK`, `RESEND_API_KEY`, `CP_SECRET_KEY` (a Fernet key). Required variables: `LETSENCRYPT_EMAIL`, `MAIL_FROM`. Optional ones such as `DB_DSN`, `STRIPE_SECRET_KEY` and `THUNDER_ADMIN_PASSWORD` are listed in `scripts/deploy-secrets.sh`.
 
 **3. Run the deploy workflow**
 
@@ -58,7 +33,6 @@ Actions, `deploy`, Run workflow: a chart version such as `0.1.0` (or `local` for
 
 The logins arrive in the chat space. Open `https://control.cxt2.xyz` and sign in with the ThunderID admin login: the first person to sign in becomes the admin.
 
-A person who signs in to the gateway console becomes a tenant with a main organization of their own (up to 3 organizations, each on its own plan). Customers manage plans and billing at `https://control.cxt2.xyz/account`.
 
 ## Release
 
