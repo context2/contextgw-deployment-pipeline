@@ -22,7 +22,6 @@
 - Four DNS `A` records to the server: `console`, `control`, `thunder`, `obs` under `cxt2.xyz`.
 - Ports 80 and 443 open.
 - `DB_DSN` (optional): leave empty to use the PostgreSQL in the cluster (postgres-0, database contextgw, kept on the node's disk); or a DSN such as `postgresql://user:pass@host:5432/contextgw` (needs pgvector).
-- R2 (optional): with the R2 secrets set, the gateway, OpenObserve and ThunderID keep their data in the bucket, under `gateway/`, `openobserve/`, `thunder/certs/` and `thunder/secrets/`. PostgreSQL stays on the node's disk, because a database on a bucket is very slow. The R2 token needs Object Read & Write on the bucket.
 
 **2. Secrets and variables**
 
@@ -35,9 +34,6 @@ In Settings, Environments, make an environment named `production` and add these.
 | `RESEND_API_KEY` | Required. Resend API key |
 | `CP_SECRET_KEY` | Required. Fernet key |
 | `DB_DSN` | PostgreSQL DSN, see above |
-| `R2_ACCESS_KEY_ID` | R2 access key |
-| `R2_SECRET_ACCESS_KEY` | R2 secret key |
-| `R2_ACCOUNT_ID` | R2 account |
 | `STRIPE_SECRET_KEY` | Stripe subscriptions and invoices (test key first) |
 | `STRIPE_WEBHOOK_SECRET` | Optional: only for a webhook made by hand |
 | `TYPESAFE_API_KEY` | The gateway's AI provider key |
@@ -48,7 +44,6 @@ In Settings, Environments, make an environment named `production` and add these.
 |---|---|
 | `LETSENCRYPT_EMAIL` | Required. Certificate account |
 | `MAIL_FROM` | Required. Verified sender |
-| `R2_BUCKET` | R2 bucket, default `contextgw` |
 | `DOMAIN_CONSOLE`, `DOMAIN_CONTROL`, `DOMAIN_THUNDERID`, `DOMAIN_OBS` | Other public names |
 
 Make the Fernet key with:
