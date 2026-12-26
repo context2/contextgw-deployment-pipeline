@@ -9,13 +9,9 @@
 {{- end -}}
 {{- end -}}
 
-{{/* The class a claim asks for: the R2 class in R2 mode (not for PostgreSQL, which stays on the local disk), else its own or the chart's */}}
+{{/* The class a claim asks for: its own, else the chart's */}}
 {{- define "saas.storageClass" -}}
-{{- if and .root.Values.storage.r2.enabled (not .pg) -}}
-{{- .root.Values.storage.r2.className -}}
-{{- else -}}
 {{- default .root.Values.storage.className .class -}}
-{{- end -}}
 {{- end -}}
 
 {{/* Refuse identity.customGate when ThunderID's gate_client does not point at the console host, and the reverse */}}

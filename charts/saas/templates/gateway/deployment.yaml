@@ -41,10 +41,8 @@ spec:
         runAsNonRoot: true
         runAsUser: 10001
         runAsGroup: 10001
-        {{- if not .Values.storage.r2.enabled }}
         fsGroup: 10001
         fsGroupChangePolicy: OnRootMismatch
-        {{- end }}
         seccompProfile: {type: RuntimeDefault}
       containers:
         - name: contextgw
@@ -59,7 +57,7 @@ spec:
             {{- end }}
           {{- end }}
           env:
-            - name: DB_DSN
+            - name: DSN
               valueFrom: {secretKeyRef: {name: {{ include "gateway.dbSecret" . }}, key: {{ .Values.gateway.database.key }}}}
             {{- if .Values.gateway.sso.enabled }}
             - name: SSO_CLIENT_ID
