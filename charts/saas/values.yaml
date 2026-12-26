@@ -106,7 +106,7 @@ gateway:
 
 controlPlane:
   enabled: true
-  image: {repository: ghcr.io/context2/cxt2/control, tag: "0.9.3", pullPolicy: IfNotPresent}
+  image: {repository: ghcr.io/context2/cxt2/control, tag: "0.10.0", pullPolicy: IfNotPresent}
   imagePullSecrets: []
   replicaCount: 1
   service: {port: 8200}
