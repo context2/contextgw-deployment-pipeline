@@ -121,8 +121,13 @@ check "the console's client opens the sign-up page (it offers a way back to sign
 section "The control plane manages the gateway"
 check "the bootstrap registered the gateway and it is connected" \
   "wait_for gw 60 \"[ \\\"\\\$(curl -fsS http://127.0.0.1:$CP/api/overview | jq -r '.gateways[0].connected')\\\" = true ]\""
-status=$(cpcall POST "http://127.0.0.1:$CP/api/tenants" -H 'content-type: application/json' -d '{"tenant_id":"acme","name":"Acme","gateway":"eu-1","plan_id":"pro","email":"billing@acme.example"}')
-check "a tenant is created (HTTP 201)" "[ $status = 201 ] && [ \"\$(json .synced)\" = true ]"
+# an operator no longer makes tenants by hand: a tenant comes from the public sign-up, on the signup gateway (eu-1) and plan (Basic)
+status=$(cpcall POST "http://127.0.0.1:$CP/api/public/signup" -H 'content-type: application/json' -d '{"tenant_id":"acme","name":"Acme","email":"billing@acme.example"}')
+check "a tenant is created through the sign-up (HTTP 201, with a token)" "[ $status = 201 ] && [ \"\$(json .tenant_id)\" = acme ] && [ -n \"\$(json '.token // empty')\" ]"
+check "the tenant is on eu-1, in sync with the gateway" "[ \"\$(call GET http://127.0.0.1:$CP/api/tenants)\" = 200 ] && jq -e '.tenants[]|select(.tenant_id==\"acme\")|select(.gateway==\"eu-1\" and .synced==true and .email==\"billing@acme.example\")' $body"
+# the operator then moves its organization to Ultimate, which the rest of these checks expect
+status=$(cpcall PATCH "http://127.0.0.1:$CP/api/orgs/eu-1:acme" -H 'content-type: application/json' -d '{"plan_id":"pro"}')
+check "the operator moves the tenant's organization to Ultimate, in sync" "[ $status = 200 ] && [ \"\$(json .plan_id)\" = pro ] && [ \"\$(json .synced)\" = true ]"
 status=$(cpcall POST "http://127.0.0.1:$CP/api/orgs" -H 'content-type: application/json' -d '{"org_id":"acme-eu","name":"Acme EU","tenant":"acme"}')
 check "an organization is created inside it" "[ $status = 201 ] && [ \"\$(json .parent)\" = acme ]"
 status=$(call GET "http://127.0.0.1:$CP/api/orgs?tenant=acme&detail=true")
@@ -140,7 +145,7 @@ section "The control plane sends mail"
 mails() { curl -fsS "http://127.0.0.1:$MP/api/v1/messages"; }
 status=$(cpcall POST "http://127.0.0.1:$CP/api/mail/test" -H 'content-type: application/json' -d '{"template":"welcome","to":"ops@example.com"}')
 check "a test mail is sent" "[ $status = 200 ] && [ \"\$(json .state)\" = sent ]"
-check "the mail catcher received it" "wait_for mail 60 \"mails | jq -e '[.messages[]|select(.Subject==\\\"Your Context Gateway account is ready\\\")]|length>0'\""
+check "the mail catcher received it" "wait_for mail 60 \"mails | jq -e '[.messages[]|select(.Subject==\\\"Your Context Gateway account is ready\\\" and .To[0].Address==\\\"ops@example.com\\\")]|length>0'\""
 cpcall PATCH "http://127.0.0.1:$CP/api/orgs/eu-1:acme-eu" -H 'content-type: application/json' -d '{"status":"suspended","reason":"an unpaid invoice"}' >/dev/null
 check "suspending an organization mails the tenant's contact" "wait_for susp 60 \"mails | jq -e '[.messages[]|select(.Subject==\\\"Acme EU has been suspended\\\")|select(.To[0].Address==\\\"billing@acme.example\\\")]|length>0'\""
 cpcall PATCH "http://127.0.0.1:$CP/api/orgs/eu-1:acme-eu" -H 'content-type: application/json' -d '{"status":"active"}' >/dev/null
@@ -419,10 +424,12 @@ if [ "$SK_GW" = true ]; then
   check "the manifest lists the four skill intelligence keys" "jq -e '[\"skill_review\",\"skill_recommendation\",\"skill_quality\",\"skill_describe\"] - .intelligence_features == []' $body"
   SKC=http://127.0.0.1:$GW/cx/v1/admin/console
   SEEN=$(mktemp)
-  # a tenant on a plan with an admin token; prints the token
+  # a tenant on a plan with an admin token; prints the token. The sign-up makes it on Basic (free); the operator moves it.
+  # The sign-up takes 5 an hour from one address: acme, selfserve and these two make 4.
   sk_tenant() {
-    cpcall POST "http://127.0.0.1:$CP/api/tenants" -H 'content-type: application/json' \
-      -d "{\"tenant_id\":\"$1\",\"name\":\"$1\",\"gateway\":\"eu-1\",\"plan_id\":\"$2\",\"email\":\"$1@e2e.example\"}" >/dev/null
+    cpcall POST "http://127.0.0.1:$CP/api/public/signup" -H 'content-type: application/json' \
+      -d "{\"tenant_id\":\"$1\",\"name\":\"$1\",\"email\":\"$1@e2e.example\"}" >/dev/null
+    [ "$2" = free ] || cpcall PATCH "http://127.0.0.1:$CP/api/orgs/eu-1:$1" -H 'content-type: application/json' -d "{\"plan_id\":\"$2\"}" >/dev/null
     cpcall POST "http://127.0.0.1:$CP/api/orgs/eu-1:$1/tokens" -H 'content-type: application/json' -d '{"subject":"skills-admin","role":"admin"}' >/dev/null
     json .token
   }
