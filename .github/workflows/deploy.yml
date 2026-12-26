@@ -1,5 +1,5 @@
 name: deploy
-# Installs or upgrades the SaaS on a K3s cluster. It makes the cluster ready first (Traefik, local-path storage, the R2 CSI driver when R2 is set, metrics, cert-manager and
+# Installs or upgrades the SaaS on a K3s cluster. It makes the cluster ready first (Traefik, local-path storage, metrics, cert-manager and
 # its issuer: whatever is missing), makes the Secrets from the environment's secrets, installs the chart, and checks it.
 on:
   workflow_dispatch:
