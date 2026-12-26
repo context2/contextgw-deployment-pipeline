@@ -1,5 +1,5 @@
 name: deploy
-# Installs or upgrades the SaaS on a K3s cluster. It makes the cluster ready first (Traefik, local-path storage, the R2 CSI driver when R2 is set, metrics, cert-manager and
+# Installs or upgrades the SaaS on a K3s cluster. It makes the cluster ready first (Traefik, local-path storage, metrics, cert-manager and
 # its issuer: whatever is missing), makes the Secrets from the environment's secrets, installs the chart, and checks it.
 on:
   workflow_dispatch:
@@ -30,10 +30,6 @@ jobs:
       STRIPE_WEBHOOK_SECRET: ${{ secrets.STRIPE_WEBHOOK_SECRET }}
       TYPESAFE_API_KEY: ${{ secrets.TYPESAFE_API_KEY }}
       THUNDER_ADMIN_PASSWORD: ${{ secrets.THUNDER_ADMIN_PASSWORD }}
-      R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
-      R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
-      R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
-      R2_BUCKET: ${{ vars.R2_BUCKET }}
       DB_DSN: ${{ secrets.DB_DSN }}
       GOOGLE_WEBHOOK: ${{ secrets.GOOGLE_WEBHOOK }}
       GHCR_USER: ${{ github.actor }}

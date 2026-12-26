@@ -10,8 +10,6 @@
 #                                                     control plane registers its own at https://<control>/api/public/stripe/webhook
 #   TYPESAFE_API_KEY                                  the gateway's intelligence provider
 #   THUNDER_ADMIN_PASSWORD                            ThunderID's first admin password (otherwise it is generated)
-#   R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, R2_ACCOUNT_ID   Cloudflare R2: the gateway, OpenObserve and ThunderID volumes, one prefix each
-#   R2_BUCKET                                         the bucket (default contextgw)
 #   DB_DSN                                            optional; both the gateway and the control plane use it (otherwise postgres-0, database contextgw)
 #   GHCR_USER, GHCR_TOKEN                             to pull private images from ghcr.io
 set -euo pipefail
@@ -52,16 +50,6 @@ if secret gateway-extra TYPESAFE_API_KEY; then
 fi
 if password=${THUNDER_ADMIN_PASSWORD:-} secret thunderid-admin password; then
   thunderid+=$'  setup:\n    admin: {passwordRef: {name: thunderid-admin, key: password}}\n'
-fi
-if [ -n "${R2_ACCESS_KEY_ID:-}" ] && [ -n "${R2_SECRET_ACCESS_KEY:-}" ] && [ -n "${R2_ACCOUNT_ID:-}" ]; then
-  # these volumes are prefixes in the bucket: gateway/, openobserve/, thunder/certs/, thunder/secrets/; PostgreSQL stays on the local disk
-  storage+="  r2: {enabled: true, bucket: \"${R2_BUCKET:-contextgw}\"}"$'\n'
-  # a bucket needs no big volumes: 3Gi for the gateway, 5Gi for OpenObserve
-  storage+=$'  gateway: {size: 3Gi}\n  openobserve: {size: 5Gi}\n'
-  gateway+=$'  persistence: {accessMode: ReadWriteMany, size: 3Gi}\n'
-  openobserve+=$'  persistence: {size: 5Gi}\n'
-  thunderid+=$'  certs: {persistence: {storageClass: r2-static}}\n  secrets: {persistence: {storageClass: r2-static}}\n'
-  thunderdeploy+=$'    securityContext: {enableFsGroup: false}\n'
 fi
 if gateway_dsn=${DB_DSN:-} && [ -n "$gateway_dsn" ]; then
   kubectl -n "$NS" create secret generic external-database --from-literal=gateway-dsn="$gateway_dsn" --dry-run=client -o yaml | kubectl apply -f - >/dev/null

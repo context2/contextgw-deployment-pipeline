@@ -7,9 +7,6 @@
 #   ISSUER_KIND         acme (default) or selfsigned, for a test cluster that cannot reach Let's Encrypt
 #   ACME_SERVER         default the production server; the staging one is https://acme-staging-v02.api.letsencrypt.org/directory
 #   NAMESPACE           the SaaS namespace (default saas)
-#   R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, R2_ACCOUNT_ID   Cloudflare R2: installs the S3 CSI driver and the storage class r2
-#   R2_BUCKET           the bucket the volumes live in (default contextgw); every volume gets its own prefix in it
-#   R2_ENDPOINT, R2_REGION   default R2's endpoint for R2_ACCOUNT_ID and region auto; the CI test points them at a local S3
 set -euo pipefail
 
 ISSUER=${CLUSTER_ISSUER:-letsencrypt}
@@ -18,7 +15,6 @@ ACME=${ACME_SERVER:-https://acme-v02.api.letsencrypt.org/directory}
 NAMESPACE=${NAMESPACE:-saas}
 CERT_MANAGER_VERSION=${CERT_MANAGER_VERSION:-v1.17.2}
 LOCAL_PATH_VERSION=${LOCAL_PATH_VERSION:-v0.0.31}
-CSI_S3_VERSION=${CSI_S3_VERSION:-0.43.7}
 TRAEFIK_CHART_VERSION=${TRAEFIK_CHART_VERSION:-}
 
 say() { printf '\n== %s\n' "$1"; }
@@ -48,33 +44,6 @@ if kubectl get storageclass local-path >/dev/null 2>&1; then
 else
   kubectl apply -f "https://raw.githubusercontent.com/rancher/local-path-provisioner/${LOCAL_PATH_VERSION}/deploy/local-path-storage.yaml"
   kubectl -n local-path-storage rollout status deploy/local-path-provisioner --timeout=180s
-fi
-
-if [ -n "${R2_ACCESS_KEY_ID:-}" ] && [ -n "${R2_SECRET_ACCESS_KEY:-}" ] && [ -n "${R2_ACCOUNT_ID:-}" ]; then
-  say "Storage: Cloudflare R2 through the S3 CSI driver"
-  helm repo add yandex-s3 https://yandex-cloud.github.io/k8s-csi-s3/charts >/dev/null
-  helm repo update yandex-s3 >/dev/null
-  values=$(mktemp)
-  trap 'rm -f "$values"' EXIT
-  chmod 600 "$values"
-  cat > "$values" <<YAML
-storageClass:
-  create: true
-  name: r2
-  singleBucket: "${R2_BUCKET:-contextgw}"
-  mounter: geesefs
-  mountOptions: "--memory-limit 1000 --dir-mode 0777 --file-mode 0666 --uid 10001 --gid 10001 --list-type 2"
-  reclaimPolicy: Retain
-secret:
-  create: true
-  name: csi-s3-secret
-  accessKey: "${R2_ACCESS_KEY_ID}"
-  secretKey: "${R2_SECRET_ACCESS_KEY}"
-  endpoint: "${R2_ENDPOINT:-https://${R2_ACCOUNT_ID}.r2.cloudflarestorage.com}"
-  region: "${R2_REGION:-auto}"
-YAML
-  helm upgrade --install csi-s3 yandex-s3/csi-s3 --version "$CSI_S3_VERSION" -n kube-system -f "$values" --wait --timeout 5m
-  kubectl get storageclass r2
 fi
 
 say "Metrics, for the autoscaler"

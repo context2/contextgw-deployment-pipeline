@@ -20,13 +20,6 @@ storage:
   openobserve: {size: 20Gi}
   thunder: {size: 16Mi}       # each of the two small volumes ThunderID keeps its keys and secrets on
   prepare: true               # static only: make the directories first; turn off when they already exist
-  # r2: the gateway, OpenObserve and ThunderID volumes are prefixes in one bucket (S3 CSI driver); PostgreSQL stays on the local disk. Set by scripts/deploy-secrets.sh.
-  r2:
-    enabled: false
-    bucket: contextgw
-    className: r2-static      # the class on the volumes and their claims; no StorageClass of this name is needed
-    secret: {name: csi-s3-secret, namespace: kube-system}
-    options: "--memory-limit 512 --list-type 2"   # GeeseFS options for every volume; owner and modes are added per volume
 
 # One Ingress per public name, with a cert-manager certificate (scripts/bootstrap-cluster.sh makes the issuer); false when the cluster manages its own
 ingress:
