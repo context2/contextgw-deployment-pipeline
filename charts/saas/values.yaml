@@ -60,7 +60,7 @@ bootstrap:
 # ---- The gateway ----
 
 gateway:
-  image: {repository: ghcr.io/context2/cxt2/gateway, tag: "0.20.2", pullPolicy: IfNotPresent}
+  image: {repository: ghcr.io/context2/cxt2/gateway, tag: "0.21.0", pullPolicy: IfNotPresent}
   imagePullSecrets: []
   replicaCount: 1             # only when autoscaling is off
   # off: tokens, users and the audit chain are files on /data with one writer, so a second replica is not safe yet
@@ -106,7 +106,7 @@ gateway:
 
 controlPlane:
   enabled: true
-  image: {repository: ghcr.io/context2/cxt2/control, tag: "0.9.1", pullPolicy: IfNotPresent}
+  image: {repository: ghcr.io/context2/cxt2/control, tag: "0.9.2", pullPolicy: IfNotPresent}
   imagePullSecrets: []
   replicaCount: 1
   service: {port: 8200}
