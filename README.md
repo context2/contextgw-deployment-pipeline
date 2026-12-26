@@ -21,11 +21,11 @@
 - A K3s server: 2 vCPU and 4 GB minimum, 4 vCPU and 8 GB recommended.
 - Four DNS `A` records to the server: `console`, `control`, `thunder`, `obs` under `cxt2.xyz`.
 - Ports 80 and 443 open.
-- `DB_DSN` (optional): leave empty to use the PostgreSQL in the cluster (postgres-0, database contextgw, kept on the node's disk); or a DSN such as `postgresql://user:pass@host:5432/contextgw` (needs pgvector).
+- `DSN` (optional): leave empty to use the PostgreSQL in the cluster (postgres-0, database contextgw, kept on the node's disk); or a DSN such as `postgresql://user:pass@host:5432/contextgw` (needs pgvector).
 
 **2. Secrets and variables**
 
-In Settings, Environments, make an environment named `production`. Required secrets: `KUBE_CONFIG` (kubeconfig, base64), `GOOGLE_WEBHOOK`, `RESEND_API_KEY`, `CP_SECRET_KEY` (a Fernet key). Required variables: `LETSENCRYPT_EMAIL`, `MAIL_FROM`. Optional ones such as `DB_DSN`, `STRIPE_SECRET_KEY` and `THUNDER_ADMIN_PASSWORD` are listed in `scripts/deploy-secrets.sh`.
+In Settings, Environments, make an environment named `production`. Required secrets: `KUBE_CONFIG` (kubeconfig, base64), `GOOGLE_WEBHOOK`, `RESEND_API_KEY`, `CP_SECRET_KEY` (a Fernet key). Required variables: `LETSENCRYPT_EMAIL`, `MAIL_FROM`. Optional ones such as `DSN`, `STRIPE_SECRET_KEY` and `THUNDER_ADMIN_PASSWORD` are listed in `scripts/deploy-secrets.sh`.
 
 **3. Run the deploy workflow**
 

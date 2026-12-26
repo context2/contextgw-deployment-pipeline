@@ -30,7 +30,7 @@ jobs:
       STRIPE_WEBHOOK_SECRET: ${{ secrets.STRIPE_WEBHOOK_SECRET }}
       TYPESAFE_API_KEY: ${{ secrets.TYPESAFE_API_KEY }}
       THUNDER_ADMIN_PASSWORD: ${{ secrets.THUNDER_ADMIN_PASSWORD }}
-      DB_DSN: ${{ secrets.DB_DSN }}
+      DSN: ${{ secrets.DSN }}
       GOOGLE_WEBHOOK: ${{ secrets.GOOGLE_WEBHOOK }}
       GHCR_USER: ${{ github.actor }}
       GHCR_TOKEN: ${{ secrets.GHCR_PULL_TOKEN }}

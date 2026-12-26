@@ -57,7 +57,7 @@ spec:
             {{- end }}
           {{- end }}
           env:
-            - name: DB_DSN
+            - name: DSN
               valueFrom: {secretKeyRef: {name: {{ include "gateway.dbSecret" . }}, key: {{ .Values.gateway.database.key }}}}
             {{- if .Values.gateway.sso.enabled }}
             - name: SSO_CLIENT_ID

@@ -10,7 +10,7 @@
 #                                                     control plane registers its own at https://<control>/api/public/stripe/webhook
 #   TYPESAFE_API_KEY                                  the gateway's intelligence provider
 #   THUNDER_ADMIN_PASSWORD                            ThunderID's first admin password (otherwise it is generated)
-#   DB_DSN                                            optional; both the gateway and the control plane use it (otherwise postgres-0, database contextgw)
+#   DSN                                            optional; both the gateway and the control plane use it (otherwise postgres-0, database contextgw)
 #   GHCR_USER, GHCR_TOKEN                             to pull private images from ghcr.io
 set -euo pipefail
 
@@ -51,7 +51,7 @@ fi
 if password=${THUNDER_ADMIN_PASSWORD:-} secret thunderid-admin password; then
   thunderid+=$'  setup:\n    admin: {passwordRef: {name: thunderid-admin, key: password}}\n'
 fi
-if gateway_dsn=${DB_DSN:-} && [ -n "$gateway_dsn" ]; then
+if gateway_dsn=${DSN:-} && [ -n "$gateway_dsn" ]; then
   kubectl -n "$NS" create secret generic external-database --from-literal=gateway-dsn="$gateway_dsn" --dry-run=client -o yaml | kubectl apply -f - >/dev/null
   echo "secret external-database"
   gateway+=$'  database: {existingSecret: external-database}\n'
