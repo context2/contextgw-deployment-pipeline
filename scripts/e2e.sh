@@ -413,7 +413,6 @@ else
 fi
 
 section "Skills reach agents and stay safe"
-SK_PLAN='Skills are on the Standard plan and above.'
 control GET /manifest >/dev/null
 SK_GW=false SK_CP=false
 jq -e '(.features|has("skills")) and (.limits|has("skills")) and (.limits|has("skill_bytes"))' "$body" >/dev/null 2>&1 && SK_GW=true
@@ -453,9 +452,9 @@ if [ "$SK_GW" = true ]; then
   check "tokens exist for a Basic and a Standard organization" "[ -n \"$BASIC_TOKEN\" ] && [ \"$BASIC_TOKEN\" != null ] && [ -n \"$STD_TOKEN\" ] && [ \"$STD_TOKEN\" != null ]"
 
   status=$(skc "$BASIC_TOKEN" GET /skills)
-  check "a Basic organization is refused on the console route with the plan text" "{ [ $status = 402 ] || [ $status = 403 ]; } && grep -qF '$SK_PLAN' $body"
+  check "a Basic organization reaches skills on the console route" "[ $status = 200 ]"
   mcp "$BASIC_TOKEN" list_skills '{}' >/dev/null
-  check "a Basic organization is refused over MCP with exactly the plan text" "mcp_text | jq -e --arg t '$SK_PLAN' '.detail == \$t'"
+  check "a Basic organization reaches skills over MCP" "mcp_ok"
 
   mdgood=$(skill_md e2e-pdf-forms "Fill PDF forms from structured data. Use when a user sends a form." "Read the form, then fill each field.")
   status=$(skc "$STD_TOKEN" POST /skills -d "$(skill_body e2e-pdf-forms "$mdgood")")
@@ -511,7 +510,7 @@ else
 fi
 if [ "$SK_CP" = true ]; then
   check "the control plane lists the Skills plan feature for every plan" "[ \"\$(call GET http://127.0.0.1:$CP/api/catalog)\" = 200 ] && jq -e '[.plans.free,.plans.basic,.plans.pro]|all(.features|has(\"skills\"))' $body"
-  check "Skills is off on Basic and on for Standard and Ultimate" "jq -e '.plans.free.features.skills==false and .plans.basic.features.skills==true and .plans.pro.features.skills==true' $body"
+  check "Skills is on for Basic, Standard and Ultimate" "jq -e '.plans.free.features.skills==true and .plans.basic.features.skills==true and .plans.pro.features.skills==true' $body"
   if [ -n "${CP_SRC:-}" ] && grep -q skills "$CP_SRC/tests/test_portal.py" 2>/dev/null; then
     # the portal's plan comparison, against the control plane's own fakes: no Stripe, no real accounts
     if out=$(cd "$CP_SRC" && env -u CP_STRIPE_KEY -u STRIPE_SECRET_KEY python -m pytest -q -p no:cacheprovider tests/test_portal.py tests/test_plans_admin.py -k skills 2>&1); then
