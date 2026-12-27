@@ -1,6 +1,6 @@
 name: release
 # A tag vX.Y.Z: test the sources versions.env pins, publish the chart, and verify the published chart on a fresh K3s cluster.
-# The images are released by their own repositories (contextgw and contextgw-cp); the chart's defaults name them.
+# The images are released by their own repositories (contextgw and contextgw-control); the chart's defaults name them.
 on:
   push:
     tags: ["v*"]
